@@ -1,0 +1,190 @@
+# zShell
+
+**zShell 是一个面向 AI Agent 与多进程程序组合的跨平台 Shell 执行库（Pascal / Delphi / Free Pascal）。** 它把“在本机或远端运行命令”封装成可复用的会话与作业对象，既能在单进程内嵌入为本地命令行执行器，也能通过 **zIPC**（同机共享内存 RPC）或 **ZNetV2**（TCP 网络代理）把 Shell 能力开放给同机或远程的其它进程、工具与智能体。
+
+核心库代码（`source/` 下 6 个单元）与 7 个示例程序采用 MIT 许可；`dep/zNetV2` 与 `dep/zIPC` 是上游 Z 系依赖的随仓副本，保留各自的 MIT 归属与许可，详见 [授权与法律风险自评清单](#授权与法律风险自评清单使用前必读)。
+
+## 它解决什么问题
+
+现在的程序越来越不像“一个应用”，而像一个主进程带着多个子进程、工具进程、远端执行端协同工作。要让这些进程安全、有序地跑 Shell 命令，通常会碰到同一堆问题：命令在哪个目录执行、环境变量怎么在会话间保留、长命令怎么超时和终止、后台作业怎么取输出、如何给智能体提供稳定的工具接口、如何跨进程跨机器复用同一套执行能力。
+
+zShell 把这些事情统一到同一套模型里：
+
+- **有状态会话 `TShellSession`**：每个会话维护独立的工作目录、环境变量表、命令历史和作业表，支持 `cd`、`set/export`、`unset`、`env`、`echo`、`help`、`history`、`jobs`、`kill` 等内置命令。
+- **同步执行与异步作业**：同步执行支持毫秒级超时；异步作业立即返回 `job_id`，客户端轮询状态与结果，支持写入标准输入、关闭标准输入、强制终止。
+- **一套服务层，三种接入方式**：`TShellService` 统一处理请求；上面可以套本地直接调用、zIPC 同机 RPC、ZNetV2 远程网络代理，协议与行为一致。
+- **面向智能体的工具门面 `TShellAgentTool`**：直接输出可供大模型 function calling 使用的工具描述 JSON，并把每个操作结果序列化为 JSON。
+- **跨平台设计**：Windows 使用 `cmd.exe` 执行，Unix 使用 `/bin/sh`；源码同时按 Delphi 与 FPC 两种编译器编写（本轮实测环境为 Windows x64 + FPC 3.2.2，其它平台尚未实测，见“验证与边界”）。
+
+## 架构总览
+
+```mermaid
+flowchart TD
+  App["调用方：CLI / 智能体 / 业务进程"] --> Agent["Z.Shell.Agent<br/>JSON 工具门面"]
+  App --> Service["Z.Shell.Service<br/>会话与作业路由"]
+  App --> Local["Z.Shell.Session<br/>本地嵌入执行"]
+  Agent --> Local
+  Service --> Local
+  Service --> Proto["Z.Shell.Protocol<br/>DFE 编解码"]
+  Proto --> IPC["Z.Shell.IPC"]
+  Proto --> Net["Z.Shell.Net"]
+  IPC --> ZIPC["zIPC 共享内存队列"]
+  Net --> ZNet["ZNetV2 网络代理"]
+  Local --> Runner["Z.ShellRunner<br/>平台子进程与管道"]
+  Runner --> OS["系统 Shell：cmd.exe / /bin/sh"]
+```
+
+传输层只负责把请求帧和响应帧送到对端：zIPC 走同机共享内存队列（默认队列 `zshell`、处理器 `zshell/request`），ZNetV2 走 TCP（默认命令 `zshell/request`、默认端口 `9840`，服务端可配置强鉴权 token）。业务语义都在 `TShellService` 与 `TShellSession` 中，所以换传输不需要改调用逻辑。
+
+## 目录结构
+
+- `source/`：zShell 原创核心库，6 个 Pascal 单元。
+- `demos/`：7 个可直接编译运行的示例与端到端自测。
+- `dep/zNetV2/`：ZNetV2 依赖副本（源码、二进制运行库、自带文档与许可），其中 `Z.ShellRunner` 提供跨平台子进程执行与管道封装，`ZNetV2` 本身提供网络传输。
+- `dep/zIPC/`：zIPC 依赖副本（C/C++ 源码、Pascal 侧使用的运行库与许可）。
+- `docs/`：架构、协议、安全、依赖补丁说明与验证记录。
+- `build.ps1` / `build.cmd`：一键构建全部示例的 Windows 脚本。
+- `LICENSE`、`THIRD_PARTY_NOTICES.md`、`LICENSES/`：许可与第三方归属材料。
+- `llms.txt`：给大模型阅读的仓库速览。
+
+## 核心单元
+
+- `Z.Shell.Session.pas`：`TShellSession` 会话对象、`TShellJob` 异步作业、`TShellJobThread` 作业线程、`TShellResult` 执行结果、`TShellLineCollector` 线程安全输出收集器；内置命令解析、Windows `cmd.exe` 包装与 Unix `/bin/sh` 启动、超时终止、stdin 写入与关闭、作业列表。
+- `Z.Shell.Protocol.pas`：请求/响应记录 `TShellRequest` / `TShellResponse`，操作常量，DFE 编解码与字节打包，JSON 字符串转义，作业状态文本映射。操作包括 `ping`、`session_open`、`submit`、`status`、`result`、`kill`、`stdin`、`stdin_close`、`jobs`、`close_session`。
+- `Z.Shell.Service.pas`：`TShellService`，线程安全地管理多个会话，把请求路由到对应会话并组装响应，支持 DFE 与字节两种入口。
+- `Z.Shell.IPC.pas`：`TShellIPCServer` / `TShellIPCClient`，基于 zIPC 的请求/响应封装；zIPC 回调线程只投递请求，不在回调里阻塞等待作业完成。
+- `Z.Shell.Net.pas`：`TShellNetServer` / `TShellNetClient`，基于 ZNetV2 的远程 Shell 代理，支持 token 鉴权与异步结果查询。
+- `Z.Shell.Agent.pas`：`TShellAgentTool`，封装 `DescribeTools`、`RunCommand`、`StartJob`、`GetJob`、`KillJob`、`SendStdin`、`CloseStdin`、`ChangeDir`、`ListJobs` 等工具方法并输出 JSON。
+
+## 快速开始
+
+### 环境要求
+
+- Windows 10/11 x64（本轮唯一完整实测平台）。
+- Free Pascal 3.2.2 x86_64-win64（`fpc.exe`），Delphi 模式（`-Mdelphi`）。脚本会优先寻找常见的 Lazarus FPC 3.2.2 安装位置，也可以用 `-FpcPath` 指定。
+- 不需要额外安装网络或 IPC 运行库：`dep/zNetV2/binary/z_ipc_64.dll` 等随仓库提供，构建脚本会自动复制到输出目录。
+
+### 构建
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+或只构建部分示例到指定输出目录：
+
+```powershell
+.\build.ps1 -OutDir .\bin -Demo shell_cli,shell_selftest -Clean
+```
+
+脚本会为每个示例建立独立的 `units_<demo>` 单元输出目录，并把 `z_ipc_64.dll` 复制到输出目录。默认输出到本机临时构建目录，可用 `-OutDir` 覆盖。下文示例命令假设输出目录是仓库下的 `bin`（即使用 `-OutDir .\bin`，该目录已被 `.gitignore` 忽略）；若使用默认临时目录，把命令里的 `.\bin\` 换成实际输出目录即可。之所以每个示例独立 `-FU` 目录，是因为多台 FPC 程序共用同一个单元输出目录连续编译时，`Z.Core.BigList.inc` 偶发内部编译器错误 `200510011`；隔离后 7 个示例全部稳定编译。
+
+### 运行自测
+
+```powershell
+& .\bin\shell_selftest.exe
+```
+
+预期最后一行输出 `RESULT  pass=33 fail=0`，覆盖本地会话（内置命令、环境变量、目录切换、脚本、超时、后台作业、stdin、终止）、服务层协议、zIPC、ZNetV2（监听、带 token 连接、ping、提交、异步结果、无 token 连接、未授权拒绝）。
+
+### 本地命令行
+
+```powershell
+.\bin\shell_cli.exe -c "echo hello"
+.\bin\shell_cli.exe -f .\my_script.txt
+.\bin\shell_cli.exe -t 5000 -c "ping -n 10 127.0.0.1"
+.\bin\shell_cli.exe -C .\demos
+.\bin\shell_cli.exe
+```
+
+`-c` 执行单条命令，`-f` 逐行执行脚本并共享同一个会话，`-t` 指定超时毫秒数，`-C` 指定起始目录，不带参数进入交互式 REPL。
+
+### 同机 zIPC 服务
+
+终端 A 启动服务：
+
+```powershell
+.\bin\ipc_shell_server.exe --queue zshell_demo --cwd . --run-ms 20000
+```
+
+终端 B 调用：
+
+```powershell
+.\bin\ipc_shell_client.exe --queue zshell_demo --ping
+.\bin\ipc_shell_client.exe --queue zshell_demo --session s1 --exec "echo hello-ipc"
+.\bin\ipc_shell_client.exe --queue zshell_demo --session s1 --exec "set IPC_VAR=persisted"
+.\bin\ipc_shell_client.exe --queue zshell_demo --session s1 --exec "echo %IPC_VAR%"
+```
+
+同一个 `--session` 的多次调用共享工作目录与环境变量；每次调用返回作业号、退出码与 stdout/stderr。
+
+### ZNetV2 远程 Shell 代理
+
+终端 A 启动远程服务（只监听本机回环并开启 token 鉴权）：
+
+```powershell
+.\bin\net_shell_server.exe --host 127.0.0.1 --port 19941 --token t0ken --cwd . --run-ms 15000
+```
+
+终端 B 调用：
+
+```powershell
+.\bin\net_shell_client.exe --host 127.0.0.1 --port 19941 --token t0ken --ping
+.\bin\net_shell_client.exe --host 127.0.0.1 --port 19941 --token t0ken --session n1 --exec "echo quiet-net"
+.\bin\net_shell_client.exe --host 127.0.0.1 --port 19941 --token wrong --ping
+```
+
+最后一条会输出 `[error] unauthorized`。也可以使用 `--interactive` 进入交互式远程 Shell。
+
+### 智能体工具演示
+
+```powershell
+.\bin\agent_tool_demo.exe
+```
+
+该示例先打印一组工具 JSON Schema，再按脚本模拟智能体依次调用 `shell_exec`、后台作业、stdin 写入、终止作业、查看作业列表，并打印每次调用的 JSON 结果，适合直接作为智能体接入 zShell 的参考。
+
+## 示例一览
+
+- `demos/shell_cli`：本地命令行与 REPL，单条命令、脚本文件、超时、起始目录、交互模式。
+- `demos/agent_tool_demo`：模拟 AI 智能体工具调用循环，输出工具 Schema 与 JSON 结果。
+- `demos/ipc_shell_server`：同机 zIPC Shell 守护服务，支持队列名、起始目录、运行时长。
+- `demos/ipc_shell_client`：zIPC 客户端，支持 ping、单条命令、指定会话与交互模式。
+- `demos/net_shell_server`：ZNetV2 远程 Shell 代理服务端，支持监听地址、端口、token 鉴权、起始目录、运行时长。
+- `demos/net_shell_client`：ZNetV2 远程客户端，支持 ping、单条命令、指定会话、token、交互模式。
+- `demos/shell_selftest`：33 项端到端自测，覆盖四大层并打印逐项 PASS/FAIL 与汇总。
+
+各示例参数与输出说明见 `demos/README.md`。
+
+## 验证与边界
+
+本轮在 Windows x64 + FPC 3.2.2 上完成并通过的验证：
+
+- `build.ps1` 在干净输出目录编译出全部 7 个可执行文件。
+- `shell_selftest.exe` 输出 `pass=33 fail=0`，开启静默模式后 CrossSocket 日志噪声为 0 行。
+- zIPC 跨进程实测：`ipc_shell_server` + `ipc_shell_client` 的 ping、执行命令、同会话环境变量保留、退出码 0 均通过。
+- ZNetV2 跨进程实测：`net_shell_server` + `net_shell_client` 的 ping、执行命令、同会话环境变量保留、错误 token 被拒绝均通过；服务端仅有 `[ready]` 就绪行。
+- `agent_tool_demo` 退出码 0，完整输出工具 Schema 与 49 行工具交互记录。
+
+未验证或需要使用者注意的边界：
+
+- Linux、macOS、BSD 等平台未在本仓库实测；源码中有 `{$IFDEF MSWINDOWS}` 分支与 Unix `/bin/sh` 分支，zIPC 自带 Linux 构建脚本，但都需要目标平台自行编译与复测。
+- Delphi（Win32/Win64）未实测，本轮只验证 FPC 3.2.2 x86_64-win64。
+- ZNetV2 传输本身不是加密协议；token 鉴权只能防止未授权调用，不能防止网络窃听或中间人攻击。不要把服务直接暴露到公网或不可信网络，应只监听回环、内网，或置于 TLS / VPN / 跳板机之后。
+- 远程执行会以服务端进程的权限运行任意命令，命令字符串不做沙箱隔离与参数白名单；只应对受信任的客户端开放。
+- zShell 对第三方依赖 `dep/zNetV2` 做了一处运行时生命周期补丁与 `Z.Define.inc` 替换，详见 `docs/dependency-patch-znetv2.md`；升级依赖副本时必须复核该补丁是否仍需要。
+
+## 授权与法律风险自评清单（使用前必读）
+
+本清单不是法律意见，也不构成任何权利无瑕疵担保。使用者应自行评估并承担使用、修改与再分发的全部风险与合规义务。
+
+- **许可模式**：`source/` 与 `demos/` 为作者原创，采用 MIT License（Copyright (c) 2026 老张 (PassByYou888)）；根 `LICENSE` 说明整体适用 MIT，第三方依赖部分保留其上游许可，不把这些依赖改写成 zShell 原创。
+- **第三方依赖**：`dep/zNetV2` 与 `dep/zIPC` 来自 Z 系同名上游仓库，均为 MIT License（Copyright (c) 2026 老张），覆盖源码、文档与二进制运行库；逐项文件、来源、修改声明见 `THIRD_PARTY_NOTICES.md`，许可全文见 `LICENSES/`。
+- **随附二进制**：`dep/zNetV2/binary/` 中除 `z_ipc_*` 外还包含 jemalloc、tcmalloc、mimalloc、Snappy 等第三方原生 DLL 与说明文档；它们不是 zShell 原创，上游许可（BSD-2-Clause、BSD-3-Clause、MIT 等）需自行核对并保留声明，商业分发前建议直接使用上游发布包或补齐完整许可文本。
+- **修改声明**：依赖副本的一处运行时代码补丁（`dep/zNetV2/source/Z.FP.Net.CrossSocket.Base.pas`）与一处配置替换（`dep/zNetV2/source/Z.Define.inc`）属于 zShell 为适配 FPC 所做的修改，已在通知文件与源码注释中注明；其余依赖文件与上游拷贝一致。
+- **安全与运维风险**：zShell 执行的是真实系统命令，远程模式等同于把服务端账户的 Shell 权限交给通过鉴权的客户端；请自行评估网络隔离、最小权限账户与审计要求。
+- **无担保**：软件按“现状”提供，不附带任何明示或默示担保；使用者应自行在目标平台复测功能、性能与安全性。
+- **快速自评**：会分发源码或二进制？保留根 `LICENSE`、`THIRD_PARTY_NOTICES.md` 与 `LICENSES/` 及源文件版权头；要闭源再分发？MIT 允许但必须保留版权与许可声明；要商业分发随附的第三方 DLL？先补齐对应上游许可文本；不接受以上任一风险？不要使用或分发，或先替换为自有实现。
+
+## 相关项目与致谢
+
+zShell 依赖并随仓附带 Z 系上游项目 **zNetV2**（网络传输、`Z.ShellRunner` 跨平台子进程执行、公共基础库）与 **zIPC**（同机共享内存 RPC），以及 zNetV2 中的 `Z.IPC.API` / `Z.IPC.Helper` Pascal 绑定。感谢这些上游工作的积累。zShell 的定位是把它们组合成可嵌入、可远程、可供智能体调用的统一 Shell 执行层，并公开踩过的 FPC 接口生命周期坑与修复方案，方便后来者复用。
