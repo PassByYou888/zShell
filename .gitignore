@@ -1,0 +1,42 @@
+# Build outputs and compiler intermediate files
+bin/
+build/
+units/
+units_*/
+*.exe
+*.dll
+*.so
+*.dylib
+*.o
+*.ppu
+*.ppl
+*.a
+*.or
+*.rsj
+*.compiled
+*.identcache
+*.local
+*.res
+*.skincache
+*.stat
+*.tds
+*.dcu
+*.dcp
+*.map
+*.dbg
+*.log
+
+# Keep vendored runtime DLLs that ship with the dependency copies
+!dep/zNetV2/binary/*.dll
+!dep/zIPC/**/*.dll
+!dep/zIPC/**/*.so
+
+# Editor and OS noise
+.vs/
+.idea/
+.vscode/
+__pycache__/
+*.pyc
+Thumbs.db
+Desktop.ini
+.DS_Store

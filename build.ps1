@@ -1,0 +1,170 @@
+#requires -Version 5.1
+<#
+.SYNOPSIS
+  Builds every zShell demo with Free Pascal (FPC 3.2.2, Delphi mode).
+
+.DESCRIPTION
+  Each demo is compiled into its own unit output directory (units_<demo>) below
+  OutDir, because reusing one -FU directory across several FPC programs can hit
+  an internal compiler error (200510011) on Z.Core.BigList.inc. The zIPC runtime
+  DLL is copied next to the produced executables so the demos can be started
+  directly from OutDir.
+
+  The repository itself may live on a shared/network drive; the default OutDir
+  is a local temporary directory (D:\Temp\zshell_build on Windows).
+
+.PARAMETER OutDir
+  Directory that receives the executables, the copied z_ipc runtime DLL and one
+  units_<demo> folder per demo. Defaults to D:\Temp\zshell_build on Windows and
+  ./bin on other platforms.
+
+.PARAMETER FpcPath
+  Full path to fpc(.exe). When omitted the script looks for the Lazarus FPC
+  3.2.2 installation, then for fpc on PATH.
+
+.PARAMETER Demo
+  Optional list of demo names to build (for example -Demo shell_cli,shell_selftest).
+  When omitted all demos are built.
+
+.PARAMETER Clean
+  Remove existing units_<demo> folders before building.
+
+.EXAMPLE
+  powershell -ExecutionPolicy Bypass -File .\build.ps1
+
+.EXAMPLE
+  .\build.ps1 -OutDir D:\Temp\zs -Demo shell_cli,shell_selftest -Clean
+#>
+param(
+    [string]$OutDir = '',
+    [string]$FpcPath = '',
+    [string[]]$Demo = @(),
+    [switch]$Clean
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$RepoRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
+$AllDemos = @(
+    'shell_cli',
+    'agent_tool_demo',
+    'ipc_shell_server',
+    'ipc_shell_client',
+    'net_shell_server',
+    'net_shell_client',
+    'shell_selftest'
+)
+
+if ([string]::IsNullOrWhiteSpace($OutDir)) {
+    if ($env:OS -eq 'Windows_NT') {
+        $OutDir = 'D:\Temp\zshell_build'
+    }
+    else {
+        $OutDir = Join-Path $RepoRoot 'bin'
+    }
+}
+
+if ($Demo.Count -eq 0) {
+    $Demo = $AllDemos
+}
+foreach ($name in $Demo) {
+    if ($AllDemos -notcontains $name) {
+        throw ("Unknown demo '{0}'. Known demos: {1}" -f $name, ($AllDemos -join ', '))
+    }
+}
+
+if ([string]::IsNullOrWhiteSpace($FpcPath)) {
+    $candidates = @(
+        'C:\lazarus\fpc\3.2.2\bin\x86_64-win64\fpc.exe',
+        'C:\lazarus\fpc\3.2.2\bin\i386-win32\fpc.exe'
+    )
+    foreach ($c in $candidates) {
+        if (Test-Path -LiteralPath $c -PathType Leaf) {
+            $FpcPath = $c
+            break
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($FpcPath)) {
+        $cmd = Get-Command fpc -ErrorAction SilentlyContinue
+        if ($null -ne $cmd) {
+            $FpcPath = $cmd.Source
+        }
+    }
+}
+if ([string]::IsNullOrWhiteSpace($FpcPath) -or -not (Test-Path -LiteralPath $FpcPath -PathType Leaf)) {
+    throw 'fpc was not found. Pass -FpcPath <path-to-fpc>. FPC 3.2.2 x86_64-win64 is the validated compiler.'
+}
+
+New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+
+$zNetSrc = Join-Path $RepoRoot 'dep\zNetV2\source'
+$zIpcSrc = Join-Path $RepoRoot 'dep\zIPC\source'
+$zShellSrc = Join-Path $RepoRoot 'source'
+
+# zIPC runtime library used by the Pascal binding (Z.IPC.API loads it at runtime).
+$runtimeDlls = @(
+    (Join-Path $RepoRoot 'dep\zNetV2\binary\z_ipc_64.dll')
+)
+foreach ($dll in $runtimeDlls) {
+    if (Test-Path -LiteralPath $dll -PathType Leaf) {
+        Copy-Item -LiteralPath $dll -Destination (Join-Path $OutDir (Split-Path -Leaf $dll)) -Force
+    }
+}
+
+$failed = @()
+foreach ($name in $Demo) {
+    $src = Join-Path $RepoRoot ("demos\{0}\{0}.lpr" -f $name)
+    if (-not (Test-Path -LiteralPath $src -PathType Leaf)) {
+        Write-Host ("[missing] {0}" -f $src)
+        $failed += $name
+        continue
+    }
+
+    $unitDir = Join-Path $OutDir ("units_{0}" -f $name)
+    if (Test-Path -LiteralPath $unitDir) {
+        if ($Clean) {
+            Remove-Item -LiteralPath $unitDir -Recurse -Force
+        }
+    }
+    New-Item -ItemType Directory -Force -Path $unitDir | Out-Null
+
+    $exePath = Join-Path $OutDir ("{0}.exe" -f $name)
+    if (Test-Path -LiteralPath $exePath) {
+        Remove-Item -LiteralPath $exePath -Force
+    }
+
+    $fpcArgs = @(
+        '-Mdelphi',
+        '-O2',
+        ('-Fu{0}' -f $zShellSrc),
+        ('-Fu{0}' -f $zNetSrc),
+        ('-Fu{0}' -f (Join-Path $zNetSrc 'sec')),
+        ('-Fi{0}' -f $zNetSrc),
+        ('-Fi{0}' -f $zIpcSrc),
+        ('-FU{0}' -f $unitDir),
+        ('-FE{0}' -f $OutDir),
+        ('-o{0}' -f $exePath),
+        $src
+    )
+
+    Write-Host ("[build] {0}" -f $name)
+    & $FpcPath @fpcArgs | Out-Null
+    $code = $LASTEXITCODE
+    if ($code -ne 0 -or -not (Test-Path -LiteralPath $exePath -PathType Leaf)) {
+        Write-Host ("[fail ] {0} (fpc exit {1})" -f $name, $code)
+        $failed += $name
+    }
+    else {
+        Write-Host ("[ok   ] {0} -> {1}" -f $name, $exePath)
+    }
+}
+
+if ($failed.Count -gt 0) {
+    Write-Host ("Build failed for: {0}" -f ($failed -join ', '))
+    exit 1
+}
+
+Write-Host ("All {0} demo(s) built in {1}" -f $Demo.Count, $OutDir)
+Write-Host ("Self test: {0}" -f (Join-Path $OutDir 'shell_selftest.exe'))
+exit 0
