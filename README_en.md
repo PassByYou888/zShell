@@ -1,0 +1,150 @@
+# zShell
+
+**zShell is a cross-platform shell execution library for AI agents and multi-process programs, written in Pascal (Delphi and Free Pascal).** It wraps "run a command locally or remotely" into reusable sessions and jobs. It can be embedded in-process as a local command runner, or expose shell capability to other processes, tools and agents on the same machine through **zIPC** (shared-memory RPC) or across the network through **ZNetV2** (TCP proxy).
+
+The original core library (`source/`, six units) and the seven demos are MIT licensed. `dep/zNetV2` and `dep/zIPC` are vendored copies of upstream Z-family dependencies and keep their own MIT attribution and license terms. See `THIRD_PARTY_NOTICES.md`, `LICENSES/` and the licensing risk checklist below.
+
+## What it solves
+
+Modern software is rarely a single process: a main process usually drives several child processes, tool processes and remote execution endpoints. Running shell commands across them raises recurring questions: which directory does a command run in, how do environment variables persist inside a session, how do long commands time out and get killed, how are background jobs polled, how do we expose a stable tool interface to an LLM agent, and how can the same execution layer be reused across processes and machines.
+
+zShell unifies these under one model:
+
+- **Stateful sessions (`TShellSession`)**: each session keeps its own working directory, environment table, command history and job table, with built-ins `cd`/`chdir`, `pwd`, `set`/`export`, `unset`, `env`, `echo`, `help`, `history`, `jobs` and `kill`.
+- **Sync execution and async jobs**: synchronous calls take a millisecond timeout; background jobs return a `job_id` immediately and support status/result polling, stdin writes, stdin close and kill.
+- **One service layer, three access paths**: `TShellService` handles request semantics; the same protocol is reachable in-process, over zIPC for same-machine RPC, or over ZNetV2 as a remote shell proxy.
+- **Agent tool facade (`TShellAgentTool`)**: returns a function-calling tool schema as JSON and serialises every tool result as JSON.
+- **Cross-platform design**: `cmd.exe` on Windows and `/bin/sh` on Unix, written for both Delphi and FPC. This round is validated on Windows x64 with FPC 3.2.2 only; other platforms are unverified (see "Verification and limits").
+
+## Architecture
+
+```mermaid
+flowchart TD
+  App["Caller: CLI / agent / service"] --> Agent["Z.Shell.Agent<br/>JSON tool facade"]
+  App --> Service["Z.Shell.Service<br/>session and job routing"]
+  App --> Local["Z.Shell.Session<br/>embedded execution"]
+  Agent --> Local
+  Service --> Local
+  Service --> Proto["Z.Shell.Protocol<br/>DFE codec"]
+  Proto --> IPC["Z.Shell.IPC"]
+  Proto --> Net["Z.Shell.Net"]
+  IPC --> ZIPC["zIPC shared-memory queue"]
+  Net --> ZNet["ZNetV2 network proxy"]
+  Local --> Runner["Z.ShellRunner<br/>platform child process and pipes"]
+  Runner --> OS["System shell: cmd.exe / /bin/sh"]
+```
+
+Transports only move request and response frames: zIPC uses a same-machine shared-memory queue (default queue `zshell`, handler `zshell/request`), and ZNetV2 uses TCP (default command `zshell/request`, default port `9840`, optional token authentication on the server). All business semantics live in `TShellService` and `TShellSession`, so switching transport does not change calling logic.
+
+## Units
+
+- `Z.Shell.Session.pas`: `TShellSession`, `TShellJob`, `TShellJobThread`, `TShellResult`, `TShellLineCollector`; built-ins, Windows `cmd.exe` wrapper and Unix `/bin/sh` launch, timeout kill, stdin handling, job listing.
+- `Z.Shell.Protocol.pas`: `TShellRequest` / `TShellResponse`, operation constants (`ping`, `session_open`, `submit`, `status`, `result`, `kill`, `stdin`, `stdin_close`, `jobs`, `close_session`), DFE encode/decode, byte packing, JSON escaping, job state mapping.
+- `Z.Shell.Service.pas`: `TShellService`, thread-safe multi-session router with DFE and byte entry points.
+- `Z.Shell.IPC.pas`: `TShellIPCServer` / `TShellIPCClient` over zIPC. The zIPC callback thread only enqueues work and never blocks waiting for a job.
+- `Z.Shell.Net.pas`: `TShellNetServer` / `TShellNetClient` over ZNetV2, token authentication and asynchronous result polling.
+- `Z.Shell.Agent.pas`: `TShellAgentTool` with `DescribeTools`, `RunCommand`, `StartJob`, `GetJob`, `KillJob`, `SendStdin`, `CloseStdin`, `ChangeDir`, `ListJobs`.
+
+## Quick start
+
+Requirements: Windows 10/11 x64, Free Pascal 3.2.2 x86_64-win64 in Delphi mode (`-Mdelphi`). The runtime DLLs (`dep/zNetV2/binary/z_ipc_64.dll` and friends) ship with the repository.
+
+Build all demos:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\build.ps1
+```
+
+The script creates one `units_<demo>` directory per demo inside the output directory (default is a local temporary directory; override with `-OutDir`, for example `-OutDir .\bin`). Isolated unit directories avoid an intermittent FPC internal error `200510011` in `Z.Core.BigList.inc` when compiling several programs in a row. Examples below assume the output directory is `.\bin`.
+
+Run the self test:
+
+```powershell
+& .\bin\shell_selftest.exe
+```
+
+Expected last line: `RESULT  pass=33 fail=0`.
+
+Local CLI:
+
+```powershell
+.\bin\shell_cli.exe -c "echo hello"
+.\bin\shell_cli.exe -f .\my_script.txt
+.\bin\shell_cli.exe -t 5000 -c "ping -n 10 127.0.0.1"
+.\bin\shell_cli.exe
+```
+
+Same-machine zIPC service (terminal A, then terminal B):
+
+```powershell
+.\bin\ipc_shell_server.exe --queue zshell_demo --cwd . --run-ms 20000
+.\bin\ipc_shell_client.exe --queue zshell_demo --ping
+.\bin\ipc_shell_client.exe --queue zshell_demo --session s1 --exec "echo hello-ipc"
+.\bin\ipc_shell_client.exe --queue zshell_demo --session s1 --exec "set IPC_VAR=persisted"
+.\bin\ipc_shell_client.exe --queue zshell_demo --session s1 --exec "echo %IPC_VAR%"
+```
+
+ZNetV2 remote shell proxy (terminal A, then terminal B):
+
+```powershell
+.\bin\net_shell_server.exe --host 127.0.0.1 --port 19941 --token t0ken --cwd . --run-ms 15000
+.\bin\net_shell_client.exe --host 127.0.0.1 --port 19941 --token t0ken --ping
+.\bin\net_shell_client.exe --host 127.0.0.1 --port 19941 --token t0ken --session n1 --exec "echo quiet-net"
+.\bin\net_shell_client.exe --host 127.0.0.1 --port 19941 --token wrong --ping
+```
+
+The last command prints `[error] unauthorized`. `--interactive` starts an interactive remote shell.
+
+Agent tool demo:
+
+```powershell
+.\bin\agent_tool_demo.exe
+```
+
+It prints the tool JSON schema and a scripted sequence of tool calls (exec, background job, stdin, kill, job list) with JSON results.
+
+## Demos
+
+- `demos/shell_cli`: local CLI and REPL (`-c`, `-f`, `-t`, `-C`, interactive).
+- `demos/agent_tool_demo`: simulated agent tool loop with schema and JSON results.
+- `demos/ipc_shell_server`: local zIPC shell daemon (`--queue`, `--cwd`, `--run-ms`).
+- `demos/ipc_shell_client`: zIPC client (`--queue`, `--session`, `--timeout`, `--exec`, `--interactive`, `--ping`).
+- `demos/net_shell_server`: ZNetV2 remote shell server (`--host`, `--port`, `--token`, `--cwd`, `--run-ms`).
+- `demos/net_shell_client`: ZNetV2 remote client (`--host`, `--port`, `--token`, `--ping`, `--exec`, `--interactive`).
+- `demos/shell_selftest`: 33 end-to-end checks across local sessions, service protocol, zIPC and ZNetV2.
+
+See `demos/README.md` (Chinese) and `demos/README_en.md` for details.
+
+## Verification and limits
+
+Verified in this round on Windows x64 with FPC 3.2.2:
+
+- `build.ps1` builds all seven executables from a clean output directory.
+- `shell_selftest.exe` reports `pass=33 fail=0`; CrossSocket log noise is zero lines with quiet mode enabled.
+- Cross-process zIPC test passes: ping, command execution, environment persistence in the same session, exit code 0.
+- Cross-process ZNetV2 test passes: ping, command execution, environment persistence in the same session, wrong token rejected; server stdout only prints the `[ready]` line.
+- `agent_tool_demo` exits 0 and prints the schema plus 49 lines of tool interaction.
+
+Limits users must know:
+
+- Linux, macOS and BSD are not tested here. The source has Windows and Unix branches and zIPC ships a Linux build script, but each target platform must be built and re-tested by the user.
+- Delphi (Win32/Win64) is not tested; only FPC 3.2.2 x86_64-win64 is verified.
+- ZNetV2 transport is not encrypted. Token authentication prevents unauthorised calls but not eavesdropping or man-in-the-middle attacks. Never expose the server directly to the public internet or untrusted networks; bind to loopback or a private network, or place it behind TLS/VPN.
+- Remote execution runs arbitrary commands with the server process's privileges and has no sandbox or command whitelist. Only serve trusted clients.
+- zShell carries one runtime lifecycle patch and one config replacement inside `dep/zNetV2`; see `docs/dependency-patch-znetv2.md`. Re-check the patch when updating the vendored dependency.
+
+## Licensing and legal risk self-assessment (read before use)
+
+This checklist is not legal advice and gives no warranty of clean title. Users bear all risks and compliance obligations of use, modification and redistribution.
+
+- **License model**: `source/` and `demos/` are original works under the MIT License (Copyright (c) 2026 LaoZhang / PassByYou888). The root `LICENSE` states MIT for the whole repository while third-party parts keep their upstream licenses; dependencies are not relabelled as original zShell work.
+- **Third-party dependencies**: `dep/zNetV2` and `dep/zIPC` are vendored from the upstream Z-family repositories and are MIT licensed (Copyright (c) 2026 LaoZhang), covering source, docs and runtime binaries. File-level origin, modifications and notices are listed in `THIRD_PARTY_NOTICES.md`; full license texts are in `LICENSES/`.
+- **Bundled binaries**: besides `z_ipc_*`, `dep/zNetV2/binary/` ships third-party native DLLs for jemalloc, tcmalloc, mimalloc and Snappy, with upstream documentation files. They are not original zShell work; verify and keep their upstream license notices (BSD-2-Clause, BSD-3-Clause, MIT and others). For commercial redistribution, prefer the upstream release packages or add the complete license texts.
+- **Modification notice**: one runtime patch (`dep/zNetV2/source/Z.FP.Net.CrossSocket.Base.pas`) and one configuration replacement (`dep/zNetV2/source/Z.Define.inc`) are zShell modifications for FPC compatibility. Both are noted in the notices file and source comments; all other dependency files match the upstream copies.
+- **Security and operations risk**: zShell executes real system commands. Remote mode gives any authenticated client the shell privileges of the server account. Assess network isolation, least-privilege accounts and auditing yourself.
+- **No warranty**: software is provided "as is" without any express or implied warranty. Test functionality, performance and security on your target platform yourself.
+- **Quick self-check**: redistributing source or binaries? Keep the root `LICENSE`, `THIRD_PARTY_NOTICES.md`, `LICENSES/` and source headers. Closed-source redistribution? MIT allows it if copyright and license notices are kept. Commercially redistributing the bundled third-party DLLs? Add their full upstream license texts first. Not accepting any of these risks? Do not use or redistribute, or replace the components with your own implementation.
+
+## Related projects and acknowledgements
+
+zShell depends on and vendors the Z-family upstream projects **zNetV2** (network transport, `Z.ShellRunner` cross-platform child process runner, shared core library) and **zIPC** (shared-memory same-machine RPC), including the `Z.IPC.API` / `Z.IPC.Helper` Pascal bindings in zNetV2. Thanks to those upstream works. zShell combines them into an embeddable, remotable, agent-ready shell execution layer and documents the FPC interface lifetime pitfall it hit and fixed so others can reuse the solution.
