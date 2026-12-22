@@ -6,6 +6,8 @@
 
 The original core library (`source/`, six units) and the seven demos are MIT licensed. `dep/zNetV2` and `dep/zIPC` are vendored copies of upstream Z-family dependencies and keep their own MIT attribution and license terms. See `THIRD_PARTY_NOTICES.md`, `LICENSES/` and the licensing risk checklist below.
 
+---
+
 ## What it solves
 
 Modern software is rarely a single process: a main process usually drives several child processes, tool processes and remote execution endpoints. Running shell commands across them raises recurring questions: which directory does a command run in, how do environment variables persist inside a session, how do long commands time out and get killed, how are background jobs polled, how do we expose a stable tool interface to an LLM agent, and how can the same execution layer be reused across processes and machines.
@@ -17,6 +19,8 @@ zShell unifies these under one model:
 - **One service layer, three access paths**: `TShellService` handles request semantics; the same protocol is reachable in-process, over zIPC for same-machine RPC, or over ZNetV2 as a remote shell proxy.
 - **Agent tool facade (`TShellAgentTool`)**: returns a function-calling tool schema as JSON and serialises every tool result as JSON.
 - **Cross-platform design**: `cmd.exe` on Windows and `/bin/sh` on Unix, written for both Delphi and FPC. This round is validated on Windows x64 with FPC 3.2.2 only; other platforms are unverified (see "Verification and limits").
+
+---
 
 ## Architecture
 
@@ -38,6 +42,8 @@ flowchart TD
 
 Transports only move request and response frames: zIPC uses a same-machine shared-memory queue (default queue `zshell`, handler `zshell/request`), and ZNetV2 uses TCP (default command `zshell/request`, default port `9840`, optional token authentication on the server). All business semantics live in `TShellService` and `TShellSession`, so switching transport does not change calling logic.
 
+---
+
 ## Units
 
 - `Z.Shell.Session.pas`: `TShellSession`, `TShellJob`, `TShellJobThread`, `TShellResult`, `TShellLineCollector`; built-ins, Windows `cmd.exe` wrapper and Unix `/bin/sh` launch, timeout kill, stdin handling, job listing.
@@ -46,6 +52,8 @@ Transports only move request and response frames: zIPC uses a same-machine share
 - `Z.Shell.IPC.pas`: `TShellIPCServer` / `TShellIPCClient` over zIPC. The zIPC callback thread only enqueues work and never blocks waiting for a job.
 - `Z.Shell.Net.pas`: `TShellNetServer` / `TShellNetClient` over ZNetV2, token authentication and asynchronous result polling.
 - `Z.Shell.Agent.pas`: `TShellAgentTool` with `DescribeTools`, `RunCommand`, `StartJob`, `GetJob`, `KillJob`, `SendStdin`, `CloseStdin`, `ChangeDir`, `ListJobs`.
+
+---
 
 ## Quick start
 
@@ -105,6 +113,8 @@ Agent tool demo:
 
 It prints the tool JSON schema and a scripted sequence of tool calls (exec, background job, stdin, kill, job list) with JSON results.
 
+---
+
 ## Demos
 
 - `demos/shell_cli`: local CLI and REPL (`-c`, `-f`, `-t`, `-C`, interactive).
@@ -116,6 +126,8 @@ It prints the tool JSON schema and a scripted sequence of tool calls (exec, back
 - `demos/shell_selftest`: 33 end-to-end checks across local sessions, service protocol, zIPC and ZNetV2.
 
 See `demos/README.md` (Chinese) and `demos/README_en.md` for details.
+
+---
 
 ## Verification and limits
 
@@ -135,6 +147,8 @@ Limits users must know:
 - Remote execution runs arbitrary commands with the server process's privileges and has no sandbox or command whitelist. Only serve trusted clients.
 - zShell carries one runtime lifecycle patch and one config replacement inside `dep/zNetV2`; see `docs/dependency-patch-znetv2.md`. Re-check the patch when updating the vendored dependency.
 
+---
+
 ## Licensing and legal risk self-assessment (read before use)
 
 This checklist is not legal advice and gives no warranty of clean title. Users bear all risks and compliance obligations of use, modification and redistribution.
@@ -146,6 +160,8 @@ This checklist is not legal advice and gives no warranty of clean title. Users b
 - **Security and operations risk**: zShell executes real system commands. Remote mode gives any authenticated client the shell privileges of the server account. Assess network isolation, least-privilege accounts and auditing yourself.
 - **No warranty**: software is provided "as is" without any express or implied warranty. Test functionality, performance and security on your target platform yourself.
 - **Quick self-check**: redistributing source or binaries? Keep the root `LICENSE`, `THIRD_PARTY_NOTICES.md`, `LICENSES/` and source headers. Closed-source redistribution? MIT allows it if copyright and license notices are kept. Commercially redistributing the bundled third-party DLLs? Add their full upstream license texts first. Not accepting any of these risks? Do not use or redistribute, or replace the components with your own implementation.
+
+---
 
 ## Related projects and acknowledgements
 
@@ -162,6 +178,8 @@ Classified by source files:
 - Core Library (S01)
 - Object Data & Storage (S02)
 - Script Engine & Pascal VM (S08)
+
+---
 
 ## Code Statistics
 
@@ -184,3 +202,9 @@ Classified by source files:
 - DeepSeek (deepseek-v4-pro daytime): about ¥3,261 ($459)
 - Claude (Claude Sonnet 5.5/5.6): about ¥7,016 ($988)
 - GPT (GPT-6.2 Sol): about ¥7,016 ($988)
+
+---
+
+## About the author
+
+**Lao Zhang (QQ: 600585)** — independent developer (PassByYou888), maintaining the Z-family open-source projects. Projects and feedback: <https://github.com/PassByYou888>.
