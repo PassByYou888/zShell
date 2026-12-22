@@ -6,6 +6,8 @@
 
 核心库代码（`source/` 下 6 个单元）与 7 个示例程序采用 MIT 许可；`dep/zNetV2` 与 `dep/zIPC` 是上游 Z 系依赖的随仓副本，保留各自的 MIT 归属与许可，详见 [授权与法律风险自评清单](#授权与法律风险自评清单使用前必读)。
 
+---
+
 ## 它解决什么问题
 
 现在的程序越来越不像“一个应用”，而像一个主进程带着多个子进程、工具进程、远端执行端协同工作。要让这些进程安全、有序地跑 Shell 命令，通常会碰到同一堆问题：命令在哪个目录执行、环境变量怎么在会话间保留、长命令怎么超时和终止、后台作业怎么取输出、如何给智能体提供稳定的工具接口、如何跨进程跨机器复用同一套执行能力。
@@ -17,6 +19,8 @@ zShell 把这些事情统一到同一套模型里：
 - **一套服务层，三种接入方式**：`TShellService` 统一处理请求；上面可以套本地直接调用、zIPC 同机 RPC、ZNetV2 远程网络代理，协议与行为一致。
 - **面向智能体的工具门面 `TShellAgentTool`**：直接输出可供大模型 function calling 使用的工具描述 JSON，并把每个操作结果序列化为 JSON。
 - **跨平台设计**：Windows 使用 `cmd.exe` 执行，Unix 使用 `/bin/sh`；源码同时按 Delphi 与 FPC 两种编译器编写（本轮实测环境为 Windows x64 + FPC 3.2.2，其它平台尚未实测，见“验证与边界”）。
+
+---
 
 ## 架构总览
 
@@ -38,6 +42,8 @@ flowchart TD
 
 传输层只负责把请求帧和响应帧送到对端：zIPC 走同机共享内存队列（默认队列 `zshell`、处理器 `zshell/request`），ZNetV2 走 TCP（默认命令 `zshell/request`、默认端口 `9840`，服务端可配置强鉴权 token）。业务语义都在 `TShellService` 与 `TShellSession` 中，所以换传输不需要改调用逻辑。
 
+---
+
 ## 目录结构
 
 - `source/`：zShell 原创核心库，6 个 Pascal 单元。
@@ -49,6 +55,8 @@ flowchart TD
 - `LICENSE`、`THIRD_PARTY_NOTICES.md`、`LICENSES/`：许可与第三方归属材料。
 - `llms.txt`：给大模型阅读的仓库速览。
 
+---
+
 ## 核心单元
 
 - `Z.Shell.Session.pas`：`TShellSession` 会话对象、`TShellJob` 异步作业、`TShellJobThread` 作业线程、`TShellResult` 执行结果、`TShellLineCollector` 线程安全输出收集器；内置命令解析、Windows `cmd.exe` 包装与 Unix `/bin/sh` 启动、超时终止、stdin 写入与关闭、作业列表。
@@ -57,6 +65,8 @@ flowchart TD
 - `Z.Shell.IPC.pas`：`TShellIPCServer` / `TShellIPCClient`，基于 zIPC 的请求/响应封装；zIPC 回调线程只投递请求，不在回调里阻塞等待作业完成。
 - `Z.Shell.Net.pas`：`TShellNetServer` / `TShellNetClient`，基于 ZNetV2 的远程 Shell 代理，支持 token 鉴权与异步结果查询。
 - `Z.Shell.Agent.pas`：`TShellAgentTool`，封装 `DescribeTools`、`RunCommand`、`StartJob`、`GetJob`、`KillJob`、`SendStdin`、`CloseStdin`、`ChangeDir`、`ListJobs` 等工具方法并输出 JSON。
+
+---
 
 ## 快速开始
 
@@ -145,6 +155,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 该示例先打印一组工具 JSON Schema，再按脚本模拟智能体依次调用 `shell_exec`、后台作业、stdin 写入、终止作业、查看作业列表，并打印每次调用的 JSON 结果，适合直接作为智能体接入 zShell 的参考。
 
+---
+
 ## 示例一览
 
 - `demos/shell_cli`：本地命令行与 REPL，单条命令、脚本文件、超时、起始目录、交互模式。
@@ -156,6 +168,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - `demos/shell_selftest`：33 项端到端自测，覆盖四大层并打印逐项 PASS/FAIL 与汇总。
 
 各示例参数与输出说明见 `demos/README.md`。
+
+---
 
 ## 验证与边界
 
@@ -175,6 +189,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - 远程执行会以服务端进程的权限运行任意命令，命令字符串不做沙箱隔离与参数白名单；只应对受信任的客户端开放。
 - zShell 对第三方依赖 `dep/zNetV2` 做了一处运行时生命周期补丁与 `Z.Define.inc` 替换，详见 `docs/dependency-patch-znetv2.md`；升级依赖副本时必须复核该补丁是否仍需要。
 
+---
+
 ## 授权与法律风险自评清单（使用前必读）
 
 本清单不是法律意见，也不构成任何权利无瑕疵担保。使用者应自行评估并承担使用、修改与再分发的全部风险与合规义务。
@@ -186,6 +202,8 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - **安全与运维风险**：zShell 执行的是真实系统命令，远程模式等同于把服务端账户的 Shell 权限交给通过鉴权的客户端；请自行评估网络隔离、最小权限账户与审计要求。
 - **无担保**：软件按“现状”提供，不附带任何明示或默示担保；使用者应自行在目标平台复测功能、性能与安全性。
 - **快速自评**：会分发源码或二进制？保留根 `LICENSE`、`THIRD_PARTY_NOTICES.md` 与 `LICENSES/` 及源文件版权头；要闭源再分发？MIT 允许但必须保留版权与许可声明；要商业分发随附的第三方 DLL？先补齐对应上游许可文本；不接受以上任一风险？不要使用或分发，或先替换为自有实现。
+
+---
 
 ## 相关项目与致谢
 
@@ -202,6 +220,8 @@ zShell 依赖并随仓附带 Z 系上游项目 **zNetV2**（网络传输、`Z.Sh
 - 基础库体系（S01）
 - 对象数据与存储体系（S02）
 - 脚本引擎与 Pascal VM 体系（S08）
+
+---
 
 ## 代码量统计
 
@@ -224,3 +244,9 @@ zShell 依赖并随仓附带 Z 系上游项目 **zNetV2**（网络传输、`Z.Sh
 - DeepSeek（deepseek-v4-pro 白天价）：约 ¥3,261（$459）
 - Claude（Claude Sonnet 5.5/5.6）：约 ¥7,016（$988）
 - GPT（GPT-6.2 Sol）：约 ¥7,016（$988）
+
+---
+
+## 关于作者
+
+**老张（QQ: 600585）** — 独立开发者（PassByYou888），长期维护 Z 系开源项目。项目与反馈：<https://github.com/PassByYou888>。
