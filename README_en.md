@@ -148,3 +148,23 @@ This checklist is not legal advice and gives no warranty of clean title. Users b
 ## Related projects and acknowledgements
 
 zShell depends on and vendors the Z-family upstream projects **zNetV2** (network transport, `Z.ShellRunner` cross-platform child process runner, shared core library) and **zIPC** (shared-memory same-machine RPC), including the `Z.IPC.API` / `Z.IPC.Helper` Pascal bindings in zNetV2. Thanks to those upstream works. zShell combines them into an embeddable, remotable, agent-ready shell execution layer and documents the FPC interface lifetime pitfall it hit and fixed so others can reuse the solution.
+
+---
+
+## Technology Systems
+
+Classified by source files:
+
+- Cross-Language RPC & Distributed Systems (S07)
+- Server stack: Network & I/O Engine (S03), Classic ZNet Networking (S04), C4 Server (S05), Server VM (S06)
+- Core Library (S01)
+- Object Data & Storage (S02)
+- Script Engine & Pascal VM (S08)
+
+## Code Statistics
+
+- Code lines (non-empty, non-comment): 650,298
+- Physical lines: 817,709
+- Code files: 556
+- Language breakdown: Pascal 646,665 (99.4%); C/C++ 2,548 (0.4%); ASM 830 (0.1%); Shell/Bat/PS 255 (0.0%)
+- Counting rules: code lines are non-empty, non-comment lines; binaries and form/project descriptor files are excluded.
