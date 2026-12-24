@@ -1,5 +1,8 @@
 # zShell
 
+> **Z 系开源项目导航**：本项目属于 Z 系开源生态。项目入口 [zpascal.net/capabilities.html?cat=systems](https://zpascal.net/capabilities.html?cat=systems) · 能力与下载总览 [zpascal.net](https://zpascal.net/) · 桌面工作台 [Z-Studio](https://zpascal.net/zstudio.html) · 开源主页 [GitHub @PassByYou888](https://github.com/PassByYou888) · 问题反馈 [Issues](https://github.com/PassByYou888/zShell/issues)
+
+
 > **开发理念：以人类为中心，借助 AI 的力量。** 老张的所有项目都坚持这一原则：离开 AI 之后，人类仍然可以胜任并接手现有的开发。例如，你现在使用一个仓库的代码继续开发，可以完全脱离 AI，依靠源码、文档和常规工程流程独立完成；AI 只是加速开发的力量，不是接手项目的门槛。
 
 **zShell 是一个面向 AI Agent 与多进程程序组合的跨平台 Shell 执行库（Pascal / Delphi / Free Pascal）。** 它把“在本机或远端运行命令”封装成可复用的会话与作业对象，既能在单进程内嵌入为本地命令行执行器，也能通过 **zIPC**（同机共享内存 RPC）或 **ZNetV2**（TCP 网络代理）把 Shell 能力开放给同机或远程的其它进程、工具与智能体。
