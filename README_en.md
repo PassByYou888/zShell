@@ -172,7 +172,7 @@ Verified on Windows x64 with FPC 3.2.2 and Lazarus `lazbuild` (2026-12-26 update
 - `agent_tool_demo` exits 0 and prints the schema plus 49 lines of tool interaction.
 - LingoFuse cross-process test (two processes over TCP loopback on 127.0.0.1:19891): ping, remote command (renders `render_out.png`, 960x540, 108341 bytes), `get_file` fetch with identical byte count and `put_file` upload all succeed; wrong password fails to connect with `LF_PrepareDone failed`; server stdout shows only `[ready]` and `[stopped]` lines.
 - `lf_remote_studio.exe --smoke` reports `RESULT pass=10 fail=0 ok=true`; real light and dark client-area screenshots (1240x880) are in `docs/screenshots/` and were visually checked.
-- Self-contained clean-clone check (2026-12-26): an anonymous `git clone --depth 1` of the Gitee repository (660 files) built all 10 demos with `build.ps1` (190 s), `shell_selftest.exe` reported `pass=43 fail=0`, `lf_remote_studio.exe --smoke` reported `pass=10 fail=0 ok=true`, `scripts/verify-selfcontained.ps1` reported `SELF-CONTAINED: PASS (0 problems)`, and an `fpc -vt` compile log only opened files inside the clone plus the FPC install configuration.
+- Self-contained clean-clone check (2026-12-26): an anonymous `git clone --depth 1` of the Gitee repository (666 files) built all 10 demos with `build.ps1` (191 s), `shell_selftest.exe` reported `pass=43 fail=0`, `lf_remote_studio.exe --smoke` reported `pass=10 fail=0 ok=true`, `scripts/verify-selfcontained.ps1` reported `SELF-CONTAINED: PASS (0 problems)`, and an `fpc -vt` compile log only opened files inside the clone plus the FPC install configuration.
 - Not yet tested: a real link between two physical machines on a LAN, multi-client concurrency and near-64 MiB transfers.
 
 Limits users must know:

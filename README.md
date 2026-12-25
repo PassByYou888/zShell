@@ -263,7 +263,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1
 - LingoFuse 跨进程实测（2026-12-26）：`lf_shell_server` 与 `lf_shell_client` 两个独立进程经 TCP 网格完成 ping、远程执行与产物取回；错误密码连接失败并报 `LF_PrepareDone failed`。
 - `lf_remote_studio.exe --smoke` 输出 `RESULT pass=10 fail=0 ok=true`（服务启动、连接、ping、session_open、submit + 异步结果、put_file、get_file 字节一致、缺失文件报错、远程出图脚本、预览解码），浅/深双主题实机截图见 `docs/screenshots/`。
 - `agent_tool_demo` 退出码 0，完整输出工具 Schema 与 49 行工具交互记录。
-- 自包含洁净克隆复验（2026-12-26）：从 Gitee 匿名 `git clone --depth 1`（660 个文件）到全新目录，直接运行 `build.ps1` 编译全部 10 个示例通过（190 s），`shell_selftest.exe` 输出 `pass=43 fail=0`，`lf_remote_studio.exe --smoke` 输出 `pass=10 fail=0 ok=true`，`scripts/verify-selfcontained.ps1` 输出 `SELF-CONTAINED: PASS (0 problems)`；`fpc -vt` 编译日志显示除 FPC 安装配置外只打开克隆目录内的文件。
+- 自包含洁净克隆复验（2026-12-26）：从 Gitee 匿名 `git clone --depth 1`（666 个文件）到全新目录，直接运行 `build.ps1` 编译全部 10 个示例通过（191 s），`shell_selftest.exe` 输出 `pass=43 fail=0`，`lf_remote_studio.exe --smoke` 输出 `pass=10 fail=0 ok=true`，`scripts/verify-selfcontained.ps1` 输出 `SELF-CONTAINED: PASS (0 problems)`；`fpc -vt` 编译日志显示除 FPC 安装配置外只打开克隆目录内的文件。
 
 完整记录与数字见 [docs/verification.md](docs/verification.md)，自包含构建细节见 [docs/self-contained-build.md](docs/self-contained-build.md)。
 

@@ -305,7 +305,7 @@ function New-RepoStructureDiagram {
     $rx = 70; $ry = 232; $rw = 920; $rh = 700
     Fill-Round $rx $ry $rw $rh 28 '#0F172A' 224 '#38BDF8' 165 2
     [void](Draw-Chip 'zShell 仓库根' ($rx + 30) ($ry + 24) 36 '#0C4A6E' 235 '#38BDF8' '#E0F2FE' 17 $true)
-    Draw-Text '660 个文件 · git 跟踪 · 全部相对路径' ($rx + $rw - 30) ($ry + 32) 15 '#7DD3FC' $true 'right'
+    Draw-Text '666 个文件 · git 跟踪 · 全部相对路径' ($rx + $rw - 30) ($ry + 32) 15 '#7DD3FC' $true 'right'
 
     $rows = @(
         @{ p = 'source/'; d = '7 个核心单元：Protocol · Session · Service · Net · IPC · Agent · LingoFuse'; col = '#38BDF8' },
@@ -338,7 +338,7 @@ function New-RepoStructureDiagram {
         '10 个 .lpi / 90 条路径全部相对且仓内',
         '555 处 {$I} 包含全部在仓内解析',
         'build.ps1 越界守卫：搜索路径出仓即拒绝',
-        '洁净克隆：10 / 10 示例编译通过（190 s）',
+        '洁净克隆：10 / 10 示例编译通过（191 s）',
         'shell_selftest 43 / 43 · 界面自检 10 / 10',
         '编译日志只出现仓库内文件与 FPC 安装目录'
     )

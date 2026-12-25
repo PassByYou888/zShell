@@ -116,8 +116,9 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -OutDir <fresh-output-dir>
 
 - 依赖清单核对：`dep/lingofuse`（4 个文件）、`dep/zNetV2`（`source` 26.1 MB、`source/sec` 13.0 MB、`binary` 6.9 MB）、`dep/zIPC`（C/C++ 源码与许可）全部在仓库内并由 git 跟踪；`git ls-files dep` 共 597 个文件。
 - 静态自检：`scripts/verify-selfcontained.ps1` 输出 `required files : 25`、`pmmake paths : 7`、`lpi files/paths: 10 / 90`、`include checks : 555`、`text files scan: 53`、`RESULT  SELF-CONTAINED: PASS (0 problems)`。
-- 洁净克隆：`git clone --depth 1` 从 Gitee 匿名 HTTPS 克隆到全新目录，得到 660 个文件，HEAD `461dcd6`；直接运行 `build.ps1 -OutDir <全新输出目录>`，10 个示例全部编译成功（9 个 `fpc.exe` + 1 个 `lazbuild`），耗时 190 秒，退出码 0，输出 10 个 `.exe` 与 `z_ipc_64.dll`。
+- 洁净克隆终态复验：对最终 `main`（提交 `39af0a2`）从 Gitee 匿名 HTTPS `git clone --depth 1` 到全新目录，得到 666 个文件；不传任何参数直接运行 `build.ps1`，10 个示例全部编译成功（9 个 `fpc.exe` + 1 个 `lazbuild`），耗时 191 秒，退出码 0，产物写入默认目录下的 `zshell_build`，得到 10 个 `.exe` 与 `z_ipc_64.dll`。
 - 克隆产物自测：`shell_selftest.exe` → `RESULT  pass=43 fail=0`；`lf_remote_studio.exe --smoke --log=...` → 日志末尾 `RESULT  pass=10 fail=0 ok=true`。
-- 编译器打开文件核对：`fpc.exe -Mdelphi -O2 -vt` 编译 `lf_shell_server`，日志 7183 行，除 FPC 自身的 `fpc.cfg` 与 fppkg 配置路径外，打开与生成的源文件、单元文件全部位于克隆目录或本次输出目录内。
+- 编译器打开文件核对（首次洁净克隆，提交 `461dcd6`，660 个文件）：`fpc.exe -Mdelphi -O2 -vt` 编译 `lf_shell_server`，日志 7183 行，除 FPC 自身的 `fpc.cfg` 与 fppkg 配置路径外，打开与生成的源文件、单元文件全部位于克隆目录或本次输出目录内。
+- 开发目录独立构建复验：改后的 `build.ps1 -OutDir <新目录>` 编译 10 个示例成功（202 秒），`shell_selftest.exe` → `RESULT  pass=43 fail=0`。
 - 构建脚本改动：`build.ps1` 默认输出目录改为 `%TEMP%\zshell_build`；FPC / lazbuild 自动查找不再写死盘符路径；新增随仓缺件检查与 `Get-RepoPath` 越界守卫；`-Demo` 支持逗号分隔（`powershell -File` 调用可识别）。`source/Z.Shell.Session.pas` 只改了一行注释措辞，无行为变化。
 - 图表：`scripts/make_docs_diagrams.ps1` 用 System.Drawing 矢量绘制 `docs/diagrams/architecture.png`、`repo-structure.png`、`remote-flow.png`（1600×1000，非 AI 生成），三张均已目视核对。

@@ -67,11 +67,12 @@ RESULT  SELF-CONTAINED: PASS (0 problems)
 
 验证方式：把仓库当成用户第一次拿到的样子，从远端匿名克隆到全新目录，不复用开发目录里的任何中间产物。
 
-- 克隆：`git clone --depth 1` 从 Gitee 匿名 HTTPS 克隆到全新目录，得到 660 个文件，HEAD 与 GitHub / Gitee `main` 一致（提交 `461dcd6`）。
-- 构建：在克隆目录直接运行 `build.ps1 -OutDir <全新输出目录>`，10 个示例全部成功（9 个控制台示例由 `fpc.exe` 编译，`lf_remote_studio` 由 `lazbuild` 编译），总耗时 190 秒，退出码 0，输出目录得到 10 个 `.exe` 与 `z_ipc_64.dll`。
-- 自测：克隆产物目录运行 `shell_selftest.exe`，输出 `RESULT  pass=43 fail=0`；运行 `lf_remote_studio.exe --smoke --log=...`，日志末尾 `RESULT  pass=10 fail=0 ok=true`。
-- 编译器打开文件核对：用 `fpc.exe -Mdelphi -O2 -vt` 编译 `lf_shell_server` 并捕获 7183 行详尽日志，除 FPC 自身的 `fpc.cfg` 与 fppkg 配置路径外，所有被打开、读取、生成的源文件与单元文件都在克隆目录内或本次输出目录内，没有出现任何外部 Z 库路径。
-- 静态自检：对仓库运行 `scripts/verify-selfcontained.ps1`，输出 `RESULT  SELF-CONTAINED: PASS (0 problems)`。
+- 克隆：对最终 `main`（提交 `39af0a2`）从 Gitee 匿名 HTTPS 执行 `git clone --depth 1` 到全新目录，得到 666 个文件，与 GitHub / Gitee 远端 `main` 一致。
+- 零参数构建：在克隆目录不传任何参数直接运行 `build.ps1`，全部 10 个示例编译成功（9 个控制台示例由 `fpc.exe` 编译，`lf_remote_studio` 由 `lazbuild` 编译），耗时 191 秒，退出码 0；产物写入默认输出目录 `%TEMP%\zshell_build`，共 10 个 `.exe` 与 `z_ipc_64.dll`。
+- 克隆产物自测：`shell_selftest.exe` 输出 `RESULT  pass=43 fail=0`；`lf_remote_studio.exe --smoke --log=...` 日志末尾 `RESULT  pass=10 fail=0 ok=true`。
+- 静态自检：在克隆目录运行 `scripts/verify-selfcontained.ps1`，输出 `RESULT  SELF-CONTAINED: PASS (0 problems)`。
+- 编译器打开文件核对（首次洁净克隆，提交 `461dcd6`，660 个文件）：用 `fpc.exe -Mdelphi -O2 -vt` 编译 `lf_shell_server` 并捕获 7183 行详尽日志，除 FPC 自身的 `fpc.cfg` 与 fppkg 配置路径外，所有被打开、读取、生成的源文件与单元文件都在克隆目录内或本次输出目录内，没有出现任何外部 Z 库路径。
+- 另一次独立构建（开发目录，改后的 `build.ps1 -OutDir <新目录>`）：10 个示例全部通过（202 秒），`shell_selftest.exe` 输出 `RESULT  pass=43 fail=0`。
 
 ## 在 Windows 上一键构建
 

@@ -29,7 +29,7 @@
 
 - 在仓库根目录运行 `powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1`，会核对 25 项随仓必需文件、7 条 `unitpath`、10 个 `.lpi` 的 90 条路径、555 处 `{$I}` 包含指令，并扫描构建输入与文档是否残留绝对路径；当前输出 `RESULT  SELF-CONTAINED: PASS (0 problems)`。
 - `build.ps1` 内置同样口径的守卫：`dep/` 缺件时提示重新克隆完整仓库，任一搜索路径解析到仓库外时直接拒绝编译。
-- 洁净克隆实测（2026-12-26）：从 Gitee 匿名克隆 660 个文件到全新目录，`build.ps1` 用 190 秒编译出全部 10 个示例，自测 `pass=43 fail=0`，界面自检 `pass=10 fail=0 ok=true`。详见 `docs/self-contained-build.md`。
+- 洁净克隆实测（2026-12-26）：从 Gitee 匿名克隆 666 个文件到全新目录，`build.ps1` 用 191 秒编译出全部 10 个示例，自测 `pass=43 fail=0`，界面自检 `pass=10 fail=0 ok=true`。详见 `docs/self-contained-build.md`。
 
 ## 使用边界
 

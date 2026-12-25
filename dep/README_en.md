@@ -29,7 +29,7 @@ This directory is not original zShell work. It contains vendored copies of upstr
 
 - Run `powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1` from the repository root: it checks 25 required in-repo files, 7 `unitpath` entries, 90 paths in the ten `.lpi` files and 555 `{$I}` include directives, and scans build inputs and docs for leftover absolute paths. Current result: `RESULT  SELF-CONTAINED: PASS (0 problems)`.
 - `build.ps1` enforces the same contract: a missing vendored file stops the build with a "re-clone the full repository" hint, and any search path resolving outside the repository is refused.
-- Clean-clone check (2026-12-26): an anonymous Gitee clone (660 files) into a fresh folder built all ten demos with `build.ps1` in 190 s; self test `pass=43 fail=0`; GUI smoke `pass=10 fail=0 ok=true`. See `docs/self-contained-build.md`.
+- Clean-clone check (2026-12-26): an anonymous Gitee clone (666 files) into a fresh folder built all ten demos with `build.ps1` in 191 s; self test `pass=43 fail=0`; GUI smoke `pass=10 fail=0 ok=true`. See `docs/self-contained-build.md`.
 
 ## Boundaries
 
