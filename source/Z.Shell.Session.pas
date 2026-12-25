@@ -169,6 +169,8 @@ type
     function HistoryText: string;
     function EnvText: string;
     function EnvPrefix: string;
+    // Public path resolver used by transports (e.g. get_file/put_file).
+    function ResolvePathEx(const P: string): string;
 
     property SessionID: string read FSessionID;
     property WorkDir: string read GetWorkDir write SetWorkDir;
@@ -712,6 +714,11 @@ begin
         S := IncludeTrailingPathDelimiter(GetWorkDir) + S;
     end;
   Result := ExcludeTrailingPathDelimiter(ExpandFileName(S));
+end;
+
+function TShellSession.ResolvePathEx(const P: string): string;
+begin
+  Result := ResolvePath(P);
 end;
 
 function TShellSession.EnvPrefix: string;
