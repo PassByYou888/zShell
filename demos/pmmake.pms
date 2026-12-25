@@ -1,0 +1,34 @@
+# ===========================================================================
+# zShell build script (Pascal Make / pmmake)
+#
+#   pmmake demos\pmmake.pms
+#   pmmake demos\pmmake.pms --dry-run
+#
+# Generated for the 2026-12-23 PascalMake adoption sweep. All paths are
+# relative to this script so the repository stays relocatable.
+# ===========================================================================
+
+defaults begin
+  kind        = auto;
+  optimize    = 2;
+  debuginfo   = off;
+  modes       = Debug, Release;
+  defaultmode = Release;
+  emitpaths   = off;
+  scan        = off;
+end
+
+discover '.' begin
+  depth    = 1;
+  kinds    = lpi;
+  missing  = generate;
+  existing = correct;
+  kind     = auto;
+  # '..\dep\lingofuse' holds the vendored LingoFuse Pascal transport units.
+  # 'kind = auto' turns a demo folder with an .lfm beside its .lpr into an
+  # LCL GUI project (lf_remote_studio); the rest stay console programs.
+  unitpath = '.', '..\source', '..\dep', '..\dep\lingofuse',
+             '..\dep\zNetV2\source', '..\dep\zNetV2\source\sec', '..\dep\zIPC\source';
+  output   = 'Binary';
+  intdir   = '..\Temp\dcu\${project}';
+end

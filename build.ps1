@@ -38,6 +38,7 @@
 param(
     [string]$OutDir = '',
     [string]$FpcPath = '',
+    [string]$LazbuildPath = '',
     [string[]]$Demo = @(),
     [switch]$Clean
 )
@@ -53,8 +54,16 @@ $AllDemos = @(
     'ipc_shell_client',
     'net_shell_server',
     'net_shell_client',
+    'lf_shell_server',
+    'lf_shell_client',
+    'lf_remote_studio',
     'shell_selftest'
 )
+
+# LCL GUI demos are built with lazbuild from the pmmake-generated .lpi
+# (they need the Lazarus component packages); everything else is a plain
+# console program compiled directly with fpc.
+$GuiDemos = @('lf_remote_studio')
 
 if ([string]::IsNullOrWhiteSpace($OutDir)) {
     if ($env:OS -eq 'Windows_NT') {
@@ -100,6 +109,7 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
 $zNetSrc = Join-Path $RepoRoot 'dep\zNetV2\source'
 $zIpcSrc = Join-Path $RepoRoot 'dep\zIPC\source'
+$lfSrc = Join-Path $RepoRoot 'dep\lingofuse'
 $zShellSrc = Join-Path $RepoRoot 'source'
 
 # zIPC runtime library used by the Pascal binding (Z.IPC.API loads it at runtime).
@@ -134,14 +144,73 @@ foreach ($name in $Demo) {
         Remove-Item -LiteralPath $exePath -Force
     }
 
+    if ($GuiDemos -contains $name) {
+        if ([string]::IsNullOrWhiteSpace($LazbuildPath)) {
+            # Derive the Lazarus root from the fpc.exe location (walk up until
+            # lazbuild.exe is found), then fall back to PATH.
+            $lazCandidates = @()
+            $dir = Split-Path -Parent $FpcPath
+            for ($up = 0; $up -lt 6 -and -not [string]::IsNullOrWhiteSpace($dir); $up++) {
+                $lazCandidates += (Join-Path $dir 'lazbuild.exe')
+                $parent = Split-Path -Parent $dir
+                if ($parent -eq $dir) { break }
+                $dir = $parent
+            }
+            if (-not [string]::IsNullOrWhiteSpace($env:LazarusDir)) {
+                $lazCandidates += (Join-Path $env:LazarusDir 'lazbuild.exe')
+            }
+            foreach ($c in $lazCandidates) {
+                if (-not [string]::IsNullOrWhiteSpace($c) -and (Test-Path -LiteralPath $c -PathType Leaf)) {
+                    $LazbuildPath = $c
+                    break
+                }
+            }
+            if ([string]::IsNullOrWhiteSpace($LazbuildPath)) {
+                $cmd = Get-Command lazbuild -ErrorAction SilentlyContinue
+                if ($null -ne $cmd) { $LazbuildPath = $cmd.Source }
+            }
+        }
+        $lpi = Join-Path $RepoRoot ("demos\{0}\{0}.lpi" -f $name)
+        Write-Host ("[build] {0} (lcl, lazbuild)" -f $name)
+        if ([string]::IsNullOrWhiteSpace($LazbuildPath) -or -not (Test-Path -LiteralPath $lpi -PathType Leaf)) {
+            Write-Host ("[fail ] {0} (lazbuild or .lpi missing; run pmmake demos\pmmake.pms first)" -f $name)
+            $failed += $name
+            continue
+        }
+        Push-Location (Split-Path -Parent $lpi)
+        try {
+            & $LazbuildPath --build-all --bm=Release (Split-Path -Leaf $lpi) | Out-Null
+            $code = $LASTEXITCODE
+        }
+        finally {
+            Pop-Location
+        }
+        $builtExe = Join-Path $RepoRoot ("demos\Binary\{0}.exe" -f $name)
+        if ($code -ne 0 -or -not (Test-Path -LiteralPath $builtExe -PathType Leaf)) {
+            Write-Host ("[fail ] {0} (lazbuild exit {1})" -f $name, $code)
+            $failed += $name
+            continue
+        }
+        Copy-Item -LiteralPath $builtExe -Destination $exePath -Force
+        # Demo asset: the remote render script the GUI runs as a remote command.
+        $scriptSrc = Join-Path $RepoRoot ("demos\{0}\scripts\make_demo_png.ps1" -f $name)
+        if (Test-Path -LiteralPath $scriptSrc -PathType Leaf) {
+            Copy-Item -LiteralPath $scriptSrc -Destination (Join-Path $OutDir 'make_demo_png.ps1') -Force
+        }
+        Write-Host ("[ok   ] {0} -> {1}" -f $name, $exePath)
+        continue
+    }
+
     $fpcArgs = @(
         '-Mdelphi',
         '-O2',
         ('-Fu{0}' -f $zShellSrc),
         ('-Fu{0}' -f $zNetSrc),
         ('-Fu{0}' -f (Join-Path $zNetSrc 'sec')),
+        ('-Fu{0}' -f $lfSrc),
         ('-Fi{0}' -f $zNetSrc),
         ('-Fi{0}' -f $zIpcSrc),
+        ('-Fi{0}' -f $lfSrc),
         ('-FU{0}' -f $unitDir),
         ('-FE{0}' -f $OutDir),
         ('-o{0}' -f $exePath),

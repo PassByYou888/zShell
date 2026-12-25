@@ -5,7 +5,7 @@
 把仓库克隆到任意目录（以下用 `ZNetV2` 表示仓库根）：
 
 ```bat
-git clone https://gitee.com/passbyyou888/zNetV2.git ZNetV2
+git clone https://github.com/PassByYou888/zNetV2.git ZNetV2
 ```
 
 编译时需要把下面三个目录加入搜索路径：

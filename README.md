@@ -1,13 +1,20 @@
 # zShell
 
-> **Z 系开源项目导航**：本项目属于 Z 系开源生态。能力与下载总览 [zpascal.net](https://zpascal.net/) · 桌面工作台 [Z-Studio](https://zpascal.net/zstudio.html) · GitHub 镜像 [GitHub @PassByYou888](https://github.com/PassByYou888/zShell) · 问题反馈 [Issues](https://gitee.com/passbyyou888/zShell/issues)
+> **Z 系开源项目导航**：本项目属于 Z 系开源生态。项目入口 [zpascal.net/capabilities.html?cat=systems](https://zpascal.net/capabilities.html?cat=systems) · 能力与下载总览 [zpascal.net](https://zpascal.net/) · 桌面工作台 [Z-Studio](https://zpascal.net/zstudio.html) · 开源主页 [GitHub @PassByYou888](https://github.com/PassByYou888) · 问题反馈 [Issues](https://github.com/PassByYou888/zShell/issues)
 
+> 中文版：[README.md](README.md) | English version: [README_en.md](README_en.md)
 
 > **开发理念：以人类为中心，借助 AI 的力量。** 老张的所有项目都坚持这一原则：离开 AI 之后，人类仍然可以胜任并接手现有的开发。例如，你现在使用一个仓库的代码继续开发，可以完全脱离 AI，依靠源码、文档和常规工程流程独立完成；AI 只是加速开发的力量，不是接手项目的门槛。
 
-**zShell 是一个面向 AI Agent 与多进程程序组合的跨平台 Shell 执行库（Pascal / Delphi / Free Pascal）。** 它把“在本机或远端运行命令”封装成可复用的会话与作业对象，既能在单进程内嵌入为本地命令行执行器，也能通过 **zIPC**（同机共享内存 RPC）或 **ZNetV2**（TCP 网络代理）把 Shell 能力开放给同机或远程的其它进程、工具与智能体。
+**zShell 是一个面向 AI Agent 与多进程程序组合的跨平台 Shell 执行库（Pascal / Delphi / Free Pascal）。** 它把“在本机或远端运行命令”封装成可复用的会话与作业对象，既能在单进程内嵌入为本地命令行执行器，也能通过 **zIPC**（同机共享内存 RPC）、**ZNetV2**（TCP 网络代理）或 **LingoFuse TCP 网格**把 Shell 能力开放给同机或远程的其它进程、工具与智能体。最新的 LingoFuse 传输层让「有智能体、没 GPU 的机器」可以把命令发给「没智能体、有 GPU 的机器」执行，并把生成的图片等二进制产物原样取回。
 
-核心库代码（`source/` 下 6 个单元）与 7 个示例程序采用 MIT 许可；`dep/zNetV2` 与 `dep/zIPC` 是上游 Z 系依赖的随仓副本，保留各自的 MIT 归属与许可，详见 [授权与法律风险自评清单](#授权与法律风险自评清单使用前必读)。
+核心库代码（`source/` 下 7 个单元）与 10 个示例程序采用 MIT 许可；`dep/zNetV2`、`dep/zIPC`、`dep/lingofuse` 是上游 Z 系依赖的随仓副本，保留各自的 MIT 归属与许可，详见 [授权与法律风险自评清单](#授权与法律风险自评清单使用前必读)。
+
+## 界面预览：lf_remote_studio（远程执行工作室）
+
+![lf_remote_studio 浅色主题](docs/screenshots/lf_remote_studio_light.png)
+
+![lf_remote_studio 深色主题](docs/screenshots/lf_remote_studio_dark.png)
 
 ---
 
@@ -19,7 +26,8 @@ zShell 把这些事情统一到同一套模型里：
 
 - **有状态会话 `TShellSession`**：每个会话维护独立的工作目录、环境变量表、命令历史和作业表，支持 `cd`、`set/export`、`unset`、`env`、`echo`、`help`、`history`、`jobs`、`kill` 等内置命令。
 - **同步执行与异步作业**：同步执行支持毫秒级超时；异步作业立即返回 `job_id`，客户端轮询状态与结果，支持写入标准输入、关闭标准输入、强制终止。
-- **一套服务层，三种接入方式**：`TShellService` 统一处理请求；上面可以套本地直接调用、zIPC 同机 RPC、ZNetV2 远程网络代理，协议与行为一致。
+- **一套服务层，多种接入方式**：`TShellService` 统一处理请求；上面可以套本地直接调用、zIPC 同机 RPC、ZNetV2 远程网络代理、LingoFuse TCP 网格，协议与行为一致。
+- **LingoFuse 远程执行与产物回传**：`TShellLFServer` / `TShellLFClient` 把 zShell 的 12 个操作注册成 LingoFuse 同名 API，新增 `get_file` / `put_file`（≤ 64 MiB，二进制安全）在「智能体机（无 GPU）」与「GPU 执行节点」之间搬运命令与图片等产物。
 - **面向智能体的工具门面 `TShellAgentTool`**：直接输出可供大模型 function calling 使用的工具描述 JSON，并把每个操作结果序列化为 JSON。
 - **跨平台设计**：Windows 使用 `cmd.exe` 执行，Unix 使用 `/bin/sh`；源码同时按 Delphi 与 FPC 两种编译器编写（本轮实测环境为 Windows x64 + FPC 3.2.2，其它平台尚未实测，见“验证与边界”）。
 
@@ -37,23 +45,49 @@ flowchart TD
   Service --> Proto["Z.Shell.Protocol<br/>DFE 编解码"]
   Proto --> IPC["Z.Shell.IPC"]
   Proto --> Net["Z.Shell.Net"]
+  Proto --> LF["Z.Shell.LingoFuse"]
   IPC --> ZIPC["zIPC 共享内存队列"]
   Net --> ZNet["ZNetV2 网络代理"]
+  LF --> Mesh["LingoFuse TCP 网格<br/>12 个同名 API · 每操作一个回调"]
   Local --> Runner["Z.ShellRunner<br/>平台子进程与管道"]
   Runner --> OS["系统 Shell：cmd.exe / /bin/sh"]
 ```
 
-传输层只负责把请求帧和响应帧送到对端：zIPC 走同机共享内存队列（默认队列 `zshell`、处理器 `zshell/request`），ZNetV2 走 TCP（默认命令 `zshell/request`、默认端口 `9840`，服务端可配置强鉴权 token）。业务语义都在 `TShellService` 与 `TShellSession` 中，所以换传输不需要改调用逻辑。
+传输层只负责把请求帧和响应帧送到对端：zIPC 走同机共享内存队列（默认队列 `zshell`、处理器 `zshell/request`），ZNetV2 走 TCP（默认命令 `zshell/request`、默认端口 `9840`，服务端可配置强鉴权 token），LingoFuse 走 TCP 网格（默认应用名 `ZShell`、默认端口 `9898`、可选接入密码，12 个 API 一一对应 12 个操作）。业务语义都在 `TShellService` 与 `TShellSession` 中，所以换传输不需要改调用逻辑。
+
+跨机远程执行的完整流程如下（详见 [docs/lingofuse-transport.md](docs/lingofuse-transport.md)）：
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Agent as 智能体机（无 GPU）TShellLFClient
+  participant Mesh as LingoFuse TCP 网格
+  participant Node as GPU 节点 TShellLFServer
+  participant Shell as GPU 节点系统 Shell
+
+  Agent->>Mesh: Connect(endpoint, password) + ping
+  Agent->>Mesh: submit("生图命令")
+  Mesh->>Node: 回调 submit → TShellService
+  Node->>Shell: 后台启动作业
+  loop 轮询 result 直到非 running
+    Agent->>Mesh: result(job_id)
+    Node-->>Agent: state=done, exit_code, stdout, duration_ms
+  end
+  Agent->>Mesh: get_file("render_out.png")
+  Node-->>Agent: Ok + Payload 原始字节（≤ 64 MiB）
+  Agent->>Agent: 落盘并预览 / 交给下游
+```
 
 ---
 
 ## 目录结构
 
-- `source/`：zShell 原创核心库，6 个 Pascal 单元。
-- `demos/`：7 个可直接编译运行的示例与端到端自测。
+- `source/`：zShell 原创核心库，7 个 Pascal 单元。
+- `demos/`：10 个可直接编译运行的示例与端到端自测（含 LCL 图形界面演示 `lf_remote_studio`）。
 - `dep/zNetV2/`：ZNetV2 依赖副本（源码、二进制运行库、自带文档与许可），其中 `Z.ShellRunner` 提供跨平台子进程执行与管道封装，`ZNetV2` 本身提供网络传输。
 - `dep/zIPC/`：zIPC 依赖副本（C/C++ 源码、Pascal 侧使用的运行库与许可）。
-- `docs/`：架构、协议、安全、依赖补丁说明与验证记录。
+- `dep/lingofuse/`：LingoFuse 依赖副本（`Z.LingoFuse_Core.pas`、`Z.LingoFuse_Export.pas`、`Z.Net.C4.LingoFuse.pas`、`Z.LingoFuse_System_ProcessID.inc`），提供 TCP 网格与跨语言调用；只改了 3 处 `{$I}` 路径指向 `dep/zNetV2/source/Z.Define.inc`。
+- `docs/`：架构、协议、安全、LingoFuse 传输、界面设计、依赖补丁说明与验证记录；`docs/screenshots/` 存实机截图。
 - `build.ps1` / `build.cmd`：一键构建全部示例的 Windows 脚本。
 - `LICENSE`、`THIRD_PARTY_NOTICES.md`、`LICENSES/`：许可与第三方归属材料。
 - `llms.txt`：给大模型阅读的仓库速览。
@@ -63,10 +97,11 @@ flowchart TD
 ## 核心单元
 
 - `Z.Shell.Session.pas`：`TShellSession` 会话对象、`TShellJob` 异步作业、`TShellJobThread` 作业线程、`TShellResult` 执行结果、`TShellLineCollector` 线程安全输出收集器；内置命令解析、Windows `cmd.exe` 包装与 Unix `/bin/sh` 启动、超时终止、stdin 写入与关闭、作业列表。
-- `Z.Shell.Protocol.pas`：请求/响应记录 `TShellRequest` / `TShellResponse`，操作常量，DFE 编解码与字节打包，JSON 字符串转义，作业状态文本映射。操作包括 `ping`、`session_open`、`submit`、`status`、`result`、`kill`、`stdin`、`stdin_close`、`jobs`、`close_session`。
-- `Z.Shell.Service.pas`：`TShellService`，线程安全地管理多个会话，把请求路由到对应会话并组装响应，支持 DFE 与字节两种入口。
+- `Z.Shell.Protocol.pas`：请求/响应记录 `TShellRequest` / `TShellResponse`，操作常量，DFE 编解码与字节打包，JSON 字符串转义，作业状态文本映射。操作包括 `ping`、`session_open`、`submit`、`status`、`result`、`kill`、`stdin`、`stdin_close`、`jobs`、`close_session`、`get_file`、`put_file`；`Payload: TBytes` 承载二进制文件内容（上限 64 MiB）。
+- `Z.Shell.Service.pas`：`TShellService`，线程安全地管理多个会话，把请求路由到对应会话并组装响应，支持 DFE 与字节两种入口，并实现 `get_file` / `put_file` 的相对会话目录读写。
 - `Z.Shell.IPC.pas`：`TShellIPCServer` / `TShellIPCClient`，基于 zIPC 的请求/响应封装；zIPC 回调线程只投递请求，不在回调里阻塞等待作业完成。
 - `Z.Shell.Net.pas`：`TShellNetServer` / `TShellNetClient`，基于 ZNetV2 的远程 Shell 代理，支持 token 鉴权与异步结果查询。
+- `Z.Shell.LingoFuse.pas`：`TShellLFServer` / `TShellLFClient`，基于 LingoFuse TCP 网格的远程执行与产物回传；每操作一个 `cdecl` 回调，`result` 强制非阻塞轮询，`GetFile` / `PutFile` 提供二进制通道，同进程内用 `ShellLFMeshPrepared` 复用已就绪网格。
 - `Z.Shell.Agent.pas`：`TShellAgentTool`，封装 `DescribeTools`、`RunCommand`、`StartJob`、`GetJob`、`KillJob`、`SendStdin`、`CloseStdin`、`ChangeDir`、`ListJobs` 等工具方法并输出 JSON。
 
 ---
@@ -91,7 +126,9 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 .\build.ps1 -OutDir .\bin -Demo shell_cli,shell_selftest -Clean
 ```
 
-脚本会为每个示例建立独立的 `units_<demo>` 单元输出目录，并把 `z_ipc_64.dll` 复制到输出目录。默认输出到本机临时构建目录，可用 `-OutDir` 覆盖。下文示例命令假设输出目录是仓库下的 `bin`（即使用 `-OutDir .\bin`，该目录已被 `.gitignore` 忽略）；若使用默认临时目录，把命令里的 `.\bin\` 换成实际输出目录即可。之所以每个示例独立 `-FU` 目录，是因为多台 FPC 程序共用同一个单元输出目录连续编译时，`Z.Core.BigList.inc` 偶发内部编译器错误 `200510011`；隔离后 7 个示例全部稳定编译。
+脚本会为每个示例建立独立的 `units_<demo>` 单元输出目录，并把 `z_ipc_64.dll` 复制到输出目录。默认输出到本机临时构建目录，可用 `-OutDir` 覆盖。下文示例命令假设输出目录是仓库下的 `bin`（即使用 `-OutDir .\bin`，该目录已被 `.gitignore` 忽略）；若使用默认临时目录，把命令里的 `.\bin\` 换成实际输出目录即可。之所以每个示例独立 `-FU` 目录，是因为多台 FPC 程序共用同一个单元输出目录连续编译时，`Z.Core.BigList.inc` 偶发内部编译器错误 `200510011`；隔离后 10 个示例全部稳定编译。
+
+其中 9 个控制台示例用 `fpc.exe` 编译；图形界面示例 `lf_remote_studio` 需要 Lazarus（脚本通过 `-LazbuildPath` 指定 `lazbuild.exe`，默认取 Lazarus 安装目录下的 `lazbuild.exe`），构建产物 `lf_remote_studio.exe` 与演示脚本 `scripts/make_demo_png.ps1` 会被复制到输出目录。`demos/pmmake.pms` 已登记全部 10 个工程，可用 `pmmake` 批量重建 `.lpi`。
 
 ### 运行自测
 
@@ -99,7 +136,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 & .\bin\shell_selftest.exe
 ```
 
-预期最后一行输出 `RESULT  pass=33 fail=0`，覆盖本地会话（内置命令、环境变量、目录切换、脚本、超时、后台作业、stdin、终止）、服务层协议、zIPC、ZNetV2（监听、带 token 连接、ping、提交、异步结果、无 token 连接、未授权拒绝）。
+预期最后一行输出 `RESULT  pass=43 fail=0`，覆盖五组：本地会话（内置命令、环境变量、目录切换、脚本、超时、后台作业、stdin、终止）、服务层协议、zIPC、ZNetV2（监听、带 token 连接、ping、提交、异步结果、无 token 连接、未授权拒绝）、LingoFuse TCP 传输（服务启动、客户端连接、ping、session_open、submit、异步结果、put_file、get_file 字节一致、缺失文件报错、断开）。
 
 ### 本地命令行
 
@@ -158,6 +195,29 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 该示例先打印一组工具 JSON Schema，再按脚本模拟智能体依次调用 `shell_exec`、后台作业、stdin 写入、终止作业、查看作业列表，并打印每次调用的 JSON 结果，适合直接作为智能体接入 zShell 的参考。
 
+### LingoFuse 远程执行：智能体机远程用 GPU 节点跑命令并取回产物
+
+终端 A（有 GPU、没有智能体的执行节点）：
+
+```powershell
+.\bin\lf_shell_server.exe --listen 0.0.0.0:19890 --advert 192.168.1.20:19890 --password lf-pass-1 --cwd .\work --run-ms 60000
+```
+
+终端 B（有智能体、没有 GPU 的调用端，也可以是另一台机器）：
+
+```powershell
+.\bin\lf_shell_client.exe --endpoint 192.168.1.20:19890 --password lf-pass-1 --ping
+.\bin\lf_shell_client.exe --endpoint 192.168.1.20:19890 --password lf-pass-1 --cmd "powershell -NoProfile -ExecutionPolicy Bypass -File make_demo_png.ps1 -Out render_out.png" --fetch render_out.png .\render_out.png
+```
+
+第一条打印 `[ping] zShell service "ZShell" pid=... sessions=... requests=...`；第二条在 GPU 节点执行出图脚本，打印 `[cmd] state=done exit=0 duration=...ms` 与脚本回显，再经 `get_file` 把 `render_out.png` 原样拉回本机（`[fetch] render_out.png -> .\render_out.png (N bytes)`）。同一功能也有图形界面演示：
+
+```powershell
+.\bin\lf_remote_studio.exe      # ① 启动本机节点 → ② 连接远程节点 → ③ 选示例并远程执行 → ④ 取回并预览
+```
+
+完整部署、API、排障与安全边界见 [docs/lingofuse-transport.md](docs/lingofuse-transport.md)，界面与点击路径见 [docs/UI_DESIGN.md](docs/UI_DESIGN.md)。
+
 ---
 
 ## 示例一览
@@ -168,7 +228,10 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - `demos/ipc_shell_client`：zIPC 客户端，支持 ping、单条命令、指定会话与交互模式。
 - `demos/net_shell_server`：ZNetV2 远程 Shell 代理服务端，支持监听地址、端口、token 鉴权、起始目录、运行时长。
 - `demos/net_shell_client`：ZNetV2 远程客户端，支持 ping、单条命令、指定会话、token、交互模式。
-- `demos/shell_selftest`：33 项端到端自测，覆盖四大层并打印逐项 PASS/FAIL 与汇总。
+- `demos/lf_shell_server`：LingoFuse TCP 网格远程执行节点（GPU 机角色），把 12 个 zShell 操作注册为同名 API，支持应用名、监听/通告地址、接入密码、工作目录、运行时长。
+- `demos/lf_shell_client`：LingoFuse 远程调用端（智能体机角色），支持 `--ping`、`--cmd`、`--fetch`、`--upload`，按命令行顺序执行。
+- `demos/lf_remote_studio`：LCL 图形界面「远程执行工作室」，四区卡片完成启动节点 → 连接 → 远程执行 → 取回并预览，浅/深双主题，支持 `--smoke` 自检与 `--auto --shot` 截图。
+- `demos/shell_selftest`：43 项端到端自测，覆盖五大层并打印逐项 PASS/FAIL 与汇总。
 
 各示例参数与输出说明见 `demos/README.md`。
 
@@ -178,17 +241,21 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 本轮在 Windows x64 + FPC 3.2.2 上完成并通过的验证：
 
-- `build.ps1` 在干净输出目录编译出全部 7 个可执行文件。
-- `shell_selftest.exe` 输出 `pass=33 fail=0`，开启静默模式后 CrossSocket 日志噪声为 0 行。
+- `build.ps1` 在干净输出目录编译出全部 10 个可执行文件（含 `lazbuild` 构建的 `lf_remote_studio.exe`）。
+- `shell_selftest.exe` 输出 `pass=43 fail=0`（新增 LingoFuse TCP 传输组 10 项），开启静默模式后 CrossSocket 日志噪声为 0 行。
 - zIPC 跨进程实测：`ipc_shell_server` + `ipc_shell_client` 的 ping、执行命令、同会话环境变量保留、退出码 0 均通过。
 - ZNetV2 跨进程实测：`net_shell_server` + `net_shell_client` 的 ping、执行命令、同会话环境变量保留、错误 token 被拒绝均通过；服务端仅有 `[ready]` 就绪行。
+- LingoFuse 跨进程实测（2026-12-26）：`lf_shell_server` 与 `lf_shell_client` 两个独立进程经 TCP 网格完成 ping、远程执行与产物取回；错误密码连接失败并报 `LF_PrepareDone failed`。
+- `lf_remote_studio.exe --smoke` 输出 `RESULT pass=10 fail=0 ok=true`（服务启动、连接、ping、session_open、submit + 异步结果、put_file、get_file 字节一致、缺失文件报错、远程出图脚本、预览解码），浅/深双主题实机截图见 `docs/screenshots/`。
 - `agent_tool_demo` 退出码 0，完整输出工具 Schema 与 49 行工具交互记录。
+
+完整记录与数字见 [docs/verification.md](docs/verification.md)。
 
 未验证或需要使用者注意的边界：
 
 - Linux、macOS、BSD 等平台未在本仓库实测；源码中有 `{$IFDEF MSWINDOWS}` 分支与 Unix `/bin/sh` 分支，zIPC 自带 Linux 构建脚本，但都需要目标平台自行编译与复测。
 - Delphi（Win32/Win64）未实测，本轮只验证 FPC 3.2.2 x86_64-win64。
-- ZNetV2 传输本身不是加密协议；token 鉴权只能防止未授权调用，不能防止网络窃听或中间人攻击。不要把服务直接暴露到公网或不可信网络，应只监听回环、内网，或置于 TLS / VPN / 跳板机之后。
+- ZNetV2 与 LingoFuse 网格本身都不是加密传输；token / password 鉴权只能防止未授权调用，不能防止网络窃听或中间人攻击。不要把服务直接暴露到公网或不可信网络，应只监听回环、内网，或置于 TLS / VPN / 跳板机之后。
 - 远程执行会以服务端进程的权限运行任意命令，命令字符串不做沙箱隔离与参数白名单；只应对受信任的客户端开放。
 - zShell 对第三方依赖 `dep/zNetV2` 做了一处运行时生命周期补丁与 `Z.Define.inc` 替换，详见 `docs/dependency-patch-znetv2.md`；升级依赖副本时必须复核该补丁是否仍需要。
 
@@ -199,9 +266,9 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 本清单不是法律意见，也不构成任何权利无瑕疵担保。使用者应自行评估并承担使用、修改与再分发的全部风险与合规义务。
 
 - **许可模式**：`source/` 与 `demos/` 为作者原创，采用 MIT License（Copyright (c) 2026 老张 (PassByYou888)）；根 `LICENSE` 说明整体适用 MIT，第三方依赖部分保留其上游许可，不把这些依赖改写成 zShell 原创。
-- **第三方依赖**：`dep/zNetV2` 与 `dep/zIPC` 来自 Z 系同名上游仓库，均为 MIT License（Copyright (c) 2026 老张），覆盖源码、文档与二进制运行库；逐项文件、来源、修改声明见 `THIRD_PARTY_NOTICES.md`，许可全文见 `LICENSES/`。
+- **第三方依赖**：`dep/zNetV2`、`dep/zIPC` 与 `dep/lingofuse` 来自 Z 系同名上游仓库，均为 MIT License（Copyright (c) 2026 老张），覆盖源码、文档与二进制运行库；逐项文件、来源、修改声明见 `THIRD_PARTY_NOTICES.md`，许可全文见 `LICENSES/`（含 `MIT-LingoFuse.txt`）。
 - **随附二进制**：`dep/zNetV2/binary/` 中除 `z_ipc_*` 外还包含 jemalloc、tcmalloc、mimalloc、Snappy 等第三方原生 DLL 与说明文档；它们不是 zShell 原创，上游许可（BSD-2-Clause、BSD-3-Clause、MIT 等）需自行核对并保留声明，商业分发前建议直接使用上游发布包或补齐完整许可文本。
-- **修改声明**：依赖副本的一处运行时代码补丁（`dep/zNetV2/source/Z.FP.Net.CrossSocket.Base.pas`）与一处配置替换（`dep/zNetV2/source/Z.Define.inc`）属于 zShell 为适配 FPC 所做的修改，已在通知文件与源码注释中注明；其余依赖文件与上游拷贝一致。
+- **修改声明**：依赖副本的一处运行时代码补丁（`dep/zNetV2/source/Z.FP.Net.CrossSocket.Base.pas`）与一处配置替换（`dep/zNetV2/source/Z.Define.inc`）属于 zShell 为适配 FPC 所做的修改；`dep/lingofuse/` 的 3 个 Pascal 单元仅把 `{$I}` 包含路径改指向 `..\zNetV2\source\Z.Define.inc`。以上均已在通知文件与源码注释中注明；其余依赖文件与上游拷贝一致。
 - **安全与运维风险**：zShell 执行的是真实系统命令，远程模式等同于把服务端账户的 Shell 权限交给通过鉴权的客户端；请自行评估网络隔离、最小权限账户与审计要求。
 - **无担保**：软件按“现状”提供，不附带任何明示或默示担保；使用者应自行在目标平台复测功能、性能与安全性。
 - **快速自评**：会分发源码或二进制？保留根 `LICENSE`、`THIRD_PARTY_NOTICES.md` 与 `LICENSES/` 及源文件版权头；要闭源再分发？MIT 允许但必须保留版权与许可声明；要商业分发随附的第三方 DLL？先补齐对应上游许可文本；不接受以上任一风险？不要使用或分发，或先替换为自有实现。
@@ -210,7 +277,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 ## 相关项目与致谢
 
-zShell 依赖并随仓附带 Z 系上游项目 **zNetV2**（网络传输、`Z.ShellRunner` 跨平台子进程执行、公共基础库）与 **zIPC**（同机共享内存 RPC），以及 zNetV2 中的 `Z.IPC.API` / `Z.IPC.Helper` Pascal 绑定。感谢这些上游工作的积累。zShell 的定位是把它们组合成可嵌入、可远程、可供智能体调用的统一 Shell 执行层，并公开踩过的 FPC 接口生命周期坑与修复方案，方便后来者复用。
+zShell 依赖并随仓附带 Z 系上游项目 **zNetV2**（网络传输、`Z.ShellRunner` 跨平台子进程执行、公共基础库）、**zIPC**（同机共享内存 RPC）与 **LingoFuse**（TCP 网格与跨语言调用，`dep/lingofuse`），以及 zNetV2 中的 `Z.IPC.API` / `Z.IPC.Helper` Pascal 绑定。感谢这些上游工作的积累。zShell 的定位是把它们组合成可嵌入、可远程、可供智能体调用的统一 Shell 执行层，并公开踩过的 FPC 接口生命周期坑与修复方案，方便后来者复用。
 
 ---
 

@@ -32,7 +32,8 @@ unit Z.Shell.Protocol;
 interface
 
 uses
-  SysUtils, Classes, Z.Core, Z.PascalStrings, Z.Status, Z.DFE, Z.Shell.Session;
+  SysUtils, Classes, Z.Core, Z.PascalStrings, Z.Status, Z.DFE, Z.MemoryStream,
+  Z.Shell.Session;
 
 const
   C_ZSHELL_OP_PING = 'ping';
@@ -45,9 +46,16 @@ const
   C_ZSHELL_OP_STDIN_CLOSE = 'stdin_close';
   C_ZSHELL_OP_JOBS = 'jobs';
   C_ZSHELL_OP_CLOSE = 'close_session';
+  // Binary artifact transfer (remote output / result files such as images).
+  C_ZSHELL_OP_GET_FILE = 'get_file';
+  C_ZSHELL_OP_PUT_FILE = 'put_file';
 
   C_ZSHELL_CMD_IPC_DEFAULT = 'zshell/request';
   C_ZSHELL_CMD_NET_DEFAULT = 'zshell/request';
+
+  // Upper bound for one get_file / put_file payload (64 MiB). Bigger files
+  // should be archived/split by the caller before they cross the wire.
+  C_ZSHELL_MAX_PAYLOAD = 64 * 1024 * 1024;
 
 type
   // Decoded view of a request frame. Missing fields stay at defaults.
@@ -62,6 +70,8 @@ type
     TimeoutMS: Int64;
     WaitMS: Int64;
     Auth: string;
+    // put_file upload bytes (optional; empty for every other op).
+    Payload: TBytes;
   end;
 
   // Decoded view of a response frame.
@@ -77,6 +87,8 @@ type
     StdErr: string;
     DurationMS: Int64;
     Text: string;
+    // get_file download bytes (empty for every other op).
+    Payload: TBytes;
   end;
 
 function NewShellRequest(const AOp: string): TShellRequest;
@@ -107,6 +119,7 @@ begin
   Result.TimeoutMS := 0;
   Result.WaitMS := 0;
   Result.Auth := '';
+  Result.Payload := nil;
 end;
 
 function NewShellResponse: TShellResponse;
@@ -122,9 +135,12 @@ begin
   Result.StdErr := '';
   Result.DurationMS := 0;
   Result.Text := '';
+  Result.Payload := nil;
 end;
 
 function EncodeRequest(const Req: TShellRequest): TDFE;
+var
+  MS: TMS64;
 begin
   Result := TDFE.Create;
   Result.WriteString(Req.Op);
@@ -137,9 +153,15 @@ begin
   Result.WriteInt64(Req.TimeoutMS);
   Result.WriteInt64(Req.WaitMS);
   Result.WriteString(Req.Auth);
+  MS := TMS64.Create;
+  if Length(Req.Payload) > 0 then
+    MS.WriteBytes(Req.Payload);
+  Result.WriteStream(MS);
 end;
 
 function DecodeRequest(D: TDFE): TShellRequest;
+var
+  MS: TMS64;
 begin
   Result := NewShellRequest('');
   if D = nil then
@@ -154,9 +176,25 @@ begin
   if D.Count > 0 then Result.TimeoutMS := D.Reader.ReadInt64;
   if D.Count > 0 then Result.WaitMS := D.Reader.ReadInt64;
   if D.Count > 0 then Result.Auth := D.Reader.ReadString;
+  if D.Count > 0 then
+    begin
+      MS := TMS64.Create;
+      try
+        D.Reader.ReadStream(MS);
+        if MS.Size > 0 then
+          begin
+            SetLength(Result.Payload, MS.Size);
+            Move(MS.Memory^, Result.Payload[0], MS.Size);
+          end;
+      finally
+        DisposeObject(MS);
+      end;
+    end;
 end;
 
 function EncodeResponse(const Resp: TShellResponse): TDFE;
+var
+  MS: TMS64;
 begin
   Result := TDFE.Create;
   Result.WriteBool(Resp.Ok);
@@ -170,9 +208,15 @@ begin
   Result.WriteString(Resp.StdErr);
   Result.WriteInt64(Resp.DurationMS);
   Result.WriteString(Resp.Text);
+  MS := TMS64.Create;
+  if Length(Resp.Payload) > 0 then
+    MS.WriteBytes(Resp.Payload);
+  Result.WriteStream(MS);
 end;
 
 function DecodeResponse(D: TDFE): TShellResponse;
+var
+  MS: TMS64;
 begin
   Result := NewShellResponse;
   if D = nil then
@@ -188,6 +232,20 @@ begin
   if D.Count > 0 then Result.StdErr := D.Reader.ReadString;
   if D.Count > 0 then Result.DurationMS := D.Reader.ReadInt64;
   if D.Count > 0 then Result.Text := D.Reader.ReadString;
+  if D.Count > 0 then
+    begin
+      MS := TMS64.Create;
+      try
+        D.Reader.ReadStream(MS);
+        if MS.Size > 0 then
+          begin
+            SetLength(Result.Payload, MS.Size);
+            Move(MS.Memory^, Result.Payload[0], MS.Size);
+          end;
+      finally
+        DisposeObject(MS);
+      end;
+    end;
 end;
 
 function PackDFEToBytes(D: TDFE): TBytes;

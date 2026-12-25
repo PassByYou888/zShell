@@ -1,9 +1,12 @@
 # zShell 文档索引
 
 - `architecture.md`：核心设计，会话模型、作业状态机、线程模型、内置命令与平台启动方式。
-- `protocol.md`：请求/响应字段、操作列表、DFE 编解码与 zIPC / ZNetV2 两种传输的映射。
-- `security.md`：远程代理的信任模型、token 鉴权边界、网络与权限风险。
+- `protocol.md`：请求/响应字段、操作列表、DFE 编解码与 zIPC / ZNetV2 / LingoFuse 三种传输的映射。
+- `lingofuse-transport.md`：LingoFuse TCP 网格远程执行与产物回传的架构、Mermaid 流程图/时序图、12 个 API 映射、CLI 与 GUI 示例、部署、安全边界与排障。
+- `UI_DESIGN.md`：`lf_remote_studio` 界面设计说明，窗体与控件清单、字号体系、浅/深主题配色语义、点击路径、自动化参数与构建要点。
+- `security.md`：远程代理的信任模型、token / 接入密码鉴权边界、网络与权限风险。
 - `dependency-patch-znetv2.md`：ZNetV2 依赖副本中 FPC 接口生命周期补丁的根因、改动与复核要求，以及 `Z.Define.inc` 替换说明。
-- `verification.md`：本轮实测环境、命令、结果记录与未覆盖平台清单。
+- `verification.md`：实测环境、命令、结果记录（含 LingoFuse 传输与 GUI 演示）与未覆盖平台清单。
+- `screenshots/`：`lf_remote_studio` 浅色/深色实机截图。
 
 其它入口：根目录 `README.md` / `README_en.md`、示例说明 `demos/README.md`、第三方归属 `THIRD_PARTY_NOTICES.md`、许可全文 `LICENSES/README.md`、模型速览 `llms.txt`。

@@ -16,6 +16,7 @@ zShell 协议与传输无关，所有请求和响应都由 `Z.Shell.Protocol.pas
 - `TimeoutMS`：执行超时毫秒数，0 表示使用默认值。
 - `WaitMS`：轮询结果时的等待上限毫秒数，0 表示立即返回。
 - `Auth`：鉴权 token，网络传输时由服务端比对。
+- `Payload`：二进制附带数据（`TBytes`），用于 `put_file` 上传文件内容，DFE 层以 `TMS64` 内存流读写，NUL 等任意字节值可无损往返；单次上限 `C_ZSHELL_MAX_PAYLOAD = 64 MiB`。
 
 `TShellResponse` 字段：
 
@@ -28,6 +29,7 @@ zShell 协议与传输无关，所有请求和响应都由 `Z.Shell.Protocol.pas
 - `StdOut`、`StdErr`：收集到的标准输出与标准错误文本。
 - `DurationMS`：执行耗时毫秒数。
 - `Text`：通用文本结果，用于 `ping`、`jobs`、`help` 等。
+- `Payload`：二进制附带数据（`TBytes`），`get_file` 成功时返回文件原始字节（≤ 64 MiB）。
 
 ## 操作列表
 
@@ -41,6 +43,8 @@ zShell 协议与传输无关，所有请求和响应都由 `Z.Shell.Protocol.pas
 - `stdin_close`：关闭指定作业的标准输入。
 - `jobs`：列出会话内作业。
 - `close_session`：关闭并移除会话。
+- `get_file`：读取远端文件并回传原始字节（`Resp.Payload`）。路径先按会话 ID 取会话，再相对会话当前工作目录解析（也接受绝对路径）；文件不存在、超出 64 MiB 上限等以 `get_file: ...` 形式写入 `Error`。
+- `put_file`：把 `Req.Payload` 写入远端文件（相对会话工作目录解析），成功后 `Text` 给出写入字节数；超出上限写入 `put_file: ...` 错误。新增 `get_file` / `put_file` 只追加新操作名与新可选字段，不改变既有字段语义，符合下方“版本与兼容”约定。
 
 ## 状态映射
 
@@ -67,6 +71,14 @@ zShell 协议与传输无关，所有请求和响应都由 `Z.Shell.Protocol.pas
 - 每次请求都携带 `Auth`，服务端与配置 token 不一致时直接返回错误 `unauthorized`，不分配作业。
 - 客户端 `Connect(Host, Port, Token, TimeoutMS)` 成功后可以 `Ping`、同步/异步执行或进入交互式会话；`TShellNetClient.Call` 将请求编码后发送并等待对应响应。
 - 实测中错误 token 的 ping 返回未授权；正确 token 下同会话环境变量保留、退出码 0；服务端标准输出只有 `[ready]` 一行。
+
+### LingoFuse（TCP 网格）
+
+- 应用名默认 `ZShell`，服务端默认监听 `0.0.0.0:9898`，可选接入密码（LingoFuse `password` 选项）。
+- 12 个操作与 12 个 LingoFuse API 同名一一对应：`ping`、`session_open`、`submit`、`status`、`result`、`kill`、`stdin`、`stdin_close`、`jobs`、`close_session`、`get_file`、`put_file`。服务端每个 API 注册一个 `cdecl` 回调，回调以 API 名覆写 `Req.Op` 后调用 `TShellService.HandleRequest`；请求与响应仍是 DFE 字节，`Payload` 随 DFE 一起搬运。
+- 客户端 `TShellLFClient.Call` 把 `TShellRequest` 编码后调用同名 API 并解码响应；`Ping`、`GetFile`、`PutFile` 是便捷封装。
+- 网格工作线程有限，服务端对 `result` 强制 `WaitMS = 0`；客户端提交后轮询 `result`，不在网格回调里阻塞等待作业结束。
+- 实测中同进程（自测）与跨进程（`lf_shell_server` + `lf_shell_client`，端口 19890）均完成 ping、会话、远程执行、二进制上传/回传、缺失文件报错与断开；密码错误时客户端连接失败并报 `LF_PrepareDone failed: <端点>`。详见 `docs/lingofuse-transport.md`。
 
 ## 版本与兼容
 

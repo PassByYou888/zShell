@@ -268,7 +268,7 @@ LingoFuse 已经在生产环境用 zIPC 跑了 **18+ 个月**，单日调用量�
 
 **zIPC 是 LingoFuse 的底层 IPC 引擎。** 如果你需要完整的跨语言 RPC + 服务发现 + 负载均衡 + 智能体通讯能力：
 
-👉 **[https://gitee.com/passbyyou888/lingo-fuse](https://gitee.com/passbyyou888/lingo-fuse)**
+👉 **[https://github.com/PassByYou888/LingoFuse](https://github.com/PassByYou888/LingoFuse)**
 
 **Star、Fork、Issue、PR——来者不拒。你的每一个 Star，都是我们熬夜写代码的动力。** ⭐
 

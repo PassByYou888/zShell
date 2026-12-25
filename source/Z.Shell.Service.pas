@@ -47,6 +47,7 @@ type
     function FindSession(const SessionID: string): TShellSession;
     function NormalizeSessionID(const SessionID: string): string;
     function GetUptimeMS: TTimeTick;
+    function ResolvePathForSession(const SessionID, P: string): string;
   public
     constructor Create(const AServerName: string = 'zshell');
     destructor Destroy; override;
@@ -101,6 +102,28 @@ begin
     end;
   DisposeObjectAndNil(FLock);
   inherited Destroy;
+end;
+
+function TShellService.ResolvePathForSession(const SessionID, P: string): string;
+var
+  Session: TShellSession;
+  S: string;
+begin
+  Result := Trim(P);
+  if Result = '' then
+    Exit('');
+  Session := FindSession(SessionID);
+  if Session <> nil then
+    Exit(Session.ResolvePathEx(Result));
+  // No session yet: absolute paths resolve as-is, relative ones against cwd.
+  S := Result;
+  {$IFDEF MSWINDOWS}
+  S := StringReplace(S, '/', '\', [rfReplaceAll]);
+  {$ENDIF}
+  if IsPathDelimiter(S, 1) or ((Length(S) >= 2) and (S[2] = ':')) then
+    Result := ExpandFileName(S)
+  else
+    Result := ExpandFileName(IncludeTrailingPathDelimiter(GetCurrentDir) + S);
 end;
 
 function TShellService.GetUptimeMS: TTimeTick;
@@ -226,6 +249,9 @@ var
   St: TShellJobState;
   StartTick: TTimeTick;
   WaitMS: Int64;
+  Path: string;
+  Data: TBytes;
+  FS: TFileStream;
 begin
   Result := NewShellResponse;
   FLock.Acquire;
@@ -414,6 +440,86 @@ begin
       Result.Ok := True;
       Result.SessionID := Session.SessionID;
       Result.Text := Session.ListJobs;
+      Exit;
+    end;
+
+  if Req.Op = C_ZSHELL_OP_GET_FILE then
+    begin
+      if Trim(Req.Name) = '' then
+        begin
+          Result.Error := 'get_file: empty path';
+          Exit;
+        end;
+      Path := ResolvePathForSession(Req.SessionID, Req.Name);
+      if not FileExists(Path) then
+        begin
+          Result.Error := 'get_file: file not found: ' + Path;
+          Exit;
+        end;
+      try
+        FS := TFileStream.Create(Path, fmOpenRead or fmShareDenyNone);
+        try
+          if FS.Size > C_ZSHELL_MAX_PAYLOAD then
+            begin
+              Result.Error := Format('get_file: file too large (%d bytes, limit %d)',
+                [FS.Size, C_ZSHELL_MAX_PAYLOAD]);
+              Exit;
+            end;
+          SetLength(Data, FS.Size);
+          if FS.Size > 0 then
+            FS.ReadBuffer(Data[0], FS.Size);
+        finally
+          FS.Free;
+        end;
+      except
+        on E: Exception do
+          begin
+            Result.Error := 'get_file: ' + E.Message;
+            Exit;
+          end;
+      end;
+      Result.Ok := True;
+      Result.Text := Path;
+      Result.Payload := Data;
+      Exit;
+    end;
+
+  if Req.Op = C_ZSHELL_OP_PUT_FILE then
+    begin
+      if Trim(Req.Name) = '' then
+        begin
+          Result.Error := 'put_file: empty path';
+          Exit;
+        end;
+      if Length(Req.Payload) > C_ZSHELL_MAX_PAYLOAD then
+        begin
+          Result.Error := Format('put_file: payload too large (%d bytes, limit %d)',
+            [Length(Req.Payload), C_ZSHELL_MAX_PAYLOAD]);
+          Exit;
+        end;
+      Path := ResolvePathForSession(Req.SessionID, Req.Name);
+      if DirectoryExists(Path) then
+        begin
+          Result.Error := 'put_file: target is a directory: ' + Path;
+          Exit;
+        end;
+      try
+        FS := TFileStream.Create(Path, fmCreate);
+        try
+          if Length(Req.Payload) > 0 then
+            FS.WriteBuffer(Req.Payload[0], Length(Req.Payload));
+        finally
+          FS.Free;
+        end;
+      except
+        on E: Exception do
+          begin
+            Result.Error := 'put_file: ' + E.Message;
+            Exit;
+          end;
+      end;
+      Result.Ok := True;
+      Result.Text := Path;
       Exit;
     end;
 

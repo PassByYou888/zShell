@@ -40,3 +40,8 @@ __pycache__/
 Thumbs.db
 Desktop.ini
 .DS_Store
+# LCL/lazbuild intermediate artifacts in demos
+demos/Temp/
+demos/Binary/
+*.lps
+*.ini

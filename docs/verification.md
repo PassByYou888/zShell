@@ -73,3 +73,39 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -OutDir <fresh-output-dir>
 - Delphi Win32/Win64：未实测；源码按 Delphi 与 FPC 双编译器习惯书写，但本轮只用 FPC 3.2.2 编译。
 - 高并发压力、长时间稳定性与大量会话场景：未做专项基准；当前验证以功能正确性为主。
 - 安全渗透、TLS 加密传输、跨公网部署：不在本轮范围，相关风险见 `security.md`。
+## 2026-12-26 增补：LingoFuse TCP 传输层与 lf_remote_studio
+
+验证环境同上：Windows x64，FPC 3.2.2 x86_64-win64（控制台示例）+ Lazarus `lazbuild` Release（GUI 示例）。前文 2026-12-21 的 33 项记录保留作历史基线，本轮数字如下。
+
+### 构建
+
+`build.ps1 -OutDir <输出目录>` 在干净输出目录编译出全部 10 个可执行文件：原有 7 个 + `lf_shell_server.exe`、`lf_shell_client.exe`、`lf_remote_studio.exe`（最后者由 `lazbuild --build-all --bm=Release demos\lf_remote_studio\lf_remote_studio.lpi` 构建，并复制 `scripts\make_demo_png.ps1` 到输出目录）。`pmmake` 干跑 10 个工程全部 ok。
+
+### 自测（同进程）
+
+`shell_selftest.exe` 最后一行 `RESULT  pass=43 fail=0`：A 本地会话 15、B 服务层协议 3、C zIPC 8、D ZNetV2 7、**E LingoFuse TCP 传输 10**（服务启动、客户端连接网格、ping、session_open、submit、异步 result、put_file、get_file 字节完全一致、get_file 缺失文件报错、客户端正常断开）。LF 段使用端口 `18800 + (pid mod 500)` 与本机回环，不访问外网；实测服务端 ping 文本形如 `zShell service "selftest-lf" pid=... sessions=0 requests=0`。
+
+### 跨进程实测（两个独立进程，TCP 回环）
+
+启动 `lf_shell_server.exe --listen 127.0.0.1:19891 --advert 127.0.0.1:19891 --password lf-pass-2 --cwd <工作目录> --run-ms 30000`，再运行：
+
+- `lf_shell_client.exe --endpoint 127.0.0.1:19891 --password lf-pass-2 --ping --cmd "powershell -NoProfile -ExecutionPolicy Bypass -File make_demo_png.ps1 -Out render_out.png" --fetch render_out.png got.png --upload srv.log up.log`：全部成功，退出码 0。
+  - `[ping] zShell service "zshell-lf:ZShell" pid=... sessions=1 requests=0`
+  - `render ok: render_out.png (960x540, 108341 bytes)` 与 `[cmd] state=done exit=0 duration=1157ms`
+  - `[fetch] render_out.png -> got.png (108341 bytes)`，本地文件 108341 字节与远程一致
+  - `[upload] srv.log -> up.log (153 bytes)`
+- 错误密码：`lf_shell_client.exe --endpoint 127.0.0.1:19891 --password wrong --ping` → `[error] connect failed: LF_PrepareDone failed: 127.0.0.1:19891`，退出码 1。
+- 服务端标准输出只有两行：`[ready] zShell LingoFuse server app="ZShell" listen=127.0.0.1:19891 advert=127.0.0.1:19891 auth=True pid=... cwd="..."` 与 `[stopped] lf_calls=10 requests=10 sessions=1`，无 CrossSocket / LingoFuse 状态噪音。
+
+说明：以上为同一台 Windows 机器上的两个进程经 TCP 回环实测，覆盖了 TCP 网格、鉴权、回调派发、二进制载荷与进程隔离；**两台物理机经局域网的真实跨机链路尚未实测**，部署时需按 `docs/lingofuse-transport.md` 第 7 节放行防火墙端口并正确填写 `--advert`。
+
+### GUI 演示 `lf_remote_studio`
+
+- 构建：`build.ps1 -OutDir <输出目录> -Demo lf_remote_studio` 通过。
+- 自检：`lf_remote_studio.exe --smoke --log=studio_smoke.log` 输出 `RESULT pass=10 fail=0 ok=true`：service start、client connect、ping、session_open、submit + 异步 result、put_file、get_file 字节一致、get_file 缺失文件报错、远程执行 PowerShell 出图脚本、产物预览解码成功。
+- 实机截图：`--auto --preset=2 --theme=light|dark --shot=docs/screenshots/lf_remote_studio_light.png|_dark.png`，两张均为 1240×880 纯客户区截图，已目视核对浅色/深色下文字可读、预览区无白边、状态栏在深色主题下可读。
+
+### 本轮未验证
+
+- Linux/macOS 下的 GUI 窗体与 LingoFuse 传输未实测（源码保持跨平台写法，主题单元不依赖 `Windows` 单元）。
+- 真实局域网两台物理机跨机、多客户端并发连接、接近 64 MiB 上限的大文件传输耗时与稳定性未做专项基准。

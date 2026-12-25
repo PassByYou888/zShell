@@ -1,0 +1,7 @@
+Attribution notice:
+This repository's original work is licensed under the MIT License below.
+Vendored dependencies under dep/zNetV2 and dep/zIPC are upstream Z-family works,
+also MIT licensed, Copyright (c) 2026 老张; they retain their own upstream license
+files and are listed in THIRD_PARTY_NOTICES.md. Third-party native binaries shipped
+under dep/zNetV2/binary (jemalloc, tcmalloc, mimalloc, Snappy) are not zShell
+original work and remain subject to their respective upstream licenses.
