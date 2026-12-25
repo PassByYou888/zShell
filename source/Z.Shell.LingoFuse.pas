@@ -45,6 +45,9 @@ const
   C_ZSHELL_LF_ADDR_DEFAULT = '127.0.0.1:9898';
   C_ZSHELL_LF_LISTEN_DEFAULT = '0.0.0.0:9898';
   C_ZSHELL_LF_CALL_TIMEOUT = 15000;
+  // Default name of the reverse app a client publishes when it enables local
+  // file exchange, so the server side has a predictable peer app to call.
+  C_ZSHELL_LF_PEER_APP_DEFAULT = 'ZShellPeer';
 
 var
   // LingoFuse keeps one prepared mesh per process (PrepareDone can run once).
@@ -85,6 +88,18 @@ type
       const AAdvertAddr: string = ''; const APassword: string = ''): Boolean;
     procedure Stop;
 
+    // Symmetric file exchange with a peer node: a TShellLFClient that called
+    // EnableLocalApp publishes its own reverse zShell app in the same mesh.
+    // These helpers call that app through the prepared mesh so the server side
+    // can push files to and pull files from the connected client as well.
+    function PeerAvailable(const PeerApp: string): Boolean;
+    function SendFileToPeer(const PeerApp, RemotePath: string; const Data: TBytes;
+      out Error: string; const SessionID: string = 'default';
+      TimeoutMS: uint64 = C_ZSHELL_LF_CALL_TIMEOUT): Boolean;
+    function ReceiveFileFromPeer(const PeerApp, RemotePath: string; out Data: TBytes;
+      out Error: string; const SessionID: string = 'default';
+      TimeoutMS: uint64 = C_ZSHELL_LF_CALL_TIMEOUT): Boolean;
+
     property Service: TShellService read FService;
     property AppName: string read FAppName;
     property ListenAddr: string read FListenAddr;
@@ -105,10 +120,31 @@ type
     FAttached: Boolean;
     FLastError: string;
     FCallCount: Int64;
+    // Optional reverse app published by this client for file exchange.
+    FLocalAppName: string;
+    FLocalDir: string;
+    FLocalApp: TAppHnd___;
+    FLocalService: TShellService;
+    FOwnsLocalService: Boolean;
+    FLocalActive: Boolean;
+    FLocalCallCount: Int64;
+    procedure SetupLocalApp;
+    procedure TeardownLocalApp;
+    procedure HandleLocalOp(Input, Output: TDataHnd___; const Op: string);
   public
     constructor Create(const AAppName: string = C_ZSHELL_LF_APP_DEFAULT;
       const AEndpoint: string = C_ZSHELL_LF_ADDR_DEFAULT);
     destructor Destroy; override;
+
+    // Enable a reverse file-exchange app on this client (call before Connect).
+    // When the client joins the mesh it also publishes AAppName exposing ping,
+    // get_file and put_file backed by a local TShellService whose default
+    // session points at ALocalDir (empty = the process working directory).
+    // The remote server can then find AAppName and call SendFileToPeer /
+    // ReceiveFileFromPeer to push files here or pull files from here.
+    // Not available when the process already runs a TShellLFServer (attached
+    // mesh reuse cannot publish a second app).
+    function EnableLocalApp(const AAppName: string; const ALocalDir: string = ''): Boolean;
 
     // Join the LingoFuse TCP mesh and wait until FAppName is visible.
     // When this process already runs a TShellLFServer the prepared mesh is
@@ -130,6 +166,10 @@ type
     property Password: string read FPassword;
     property LastError: string read FLastError;
     property CallCount: Int64 read FCallCount;
+    property LocalAppName: string read FLocalAppName;
+    property LocalDir: string read FLocalDir;
+    property LocalActive: Boolean read FLocalActive;
+    property LocalCallCount: Int64 read FLocalCallCount;
   end;
 
 function ShellLFDeriveAdvertAddr(const ListenAddr: string): string;
@@ -256,6 +296,26 @@ procedure LFCb_PutFile(Trigger: Pointer; Input, Output: TDataHnd___); cdecl;
 begin
   if Trigger <> nil then
     TShellLFServer(Trigger).HandleOp(Input, Output, C_ZSHELL_OP_PUT_FILE);
+end;
+
+{ Reverse file endpoint callbacks (client-published app). }
+
+procedure LFCb_LocalPing(Trigger: Pointer; Input, Output: TDataHnd___); cdecl;
+begin
+  if Trigger <> nil then
+    TShellLFClient(Trigger).HandleLocalOp(Input, Output, C_ZSHELL_OP_PING);
+end;
+
+procedure LFCb_LocalGetFile(Trigger: Pointer; Input, Output: TDataHnd___); cdecl;
+begin
+  if Trigger <> nil then
+    TShellLFClient(Trigger).HandleLocalOp(Input, Output, C_ZSHELL_OP_GET_FILE);
+end;
+
+procedure LFCb_LocalPutFile(Trigger: Pointer; Input, Output: TDataHnd___); cdecl;
+begin
+  if Trigger <> nil then
+    TShellLFClient(Trigger).HandleLocalOp(Input, Output, C_ZSHELL_OP_PUT_FILE);
 end;
 
 procedure RegisterLFApi(App: TAppHnd___; Srv: TShellLFServer;
@@ -412,6 +472,98 @@ begin
   ShellLFMeshPrepared := False;
 end;
 
+function TShellLFServer.PeerAvailable(const PeerApp: string): Boolean;
+var
+  AppA: AnsiString;
+begin
+  Result := False;
+  if not FStarted then
+    Exit;
+  AppA := Trim(PeerApp);
+  if (AppA = '') or (not ShellLFMeshPrepared) then
+    Exit;
+  Result := LF_CheckApp(PAnsiChar(AppA)) = 1;
+end;
+
+function TShellLFServer.SendFileToPeer(const PeerApp, RemotePath: string;
+  const Data: TBytes; out Error: string; const SessionID: string;
+  TimeoutMS: uint64): Boolean;
+var
+  Cli: TShellLFClient;
+  CallTimeout: uint64;
+  Err: string;
+begin
+  Result := False;
+  Error := '';
+  if not FStarted then
+    begin
+      Error := 'lf server not started';
+      Exit;
+    end;
+  if Trim(PeerApp) = '' then
+    begin
+      Error := 'send to peer: empty peer app name';
+      Exit;
+    end;
+  if TimeoutMS > C_ZSHELL_LF_CALL_TIMEOUT then
+    CallTimeout := TimeoutMS
+  else
+    CallTimeout := C_ZSHELL_LF_CALL_TIMEOUT;
+  Cli := TShellLFClient.Create(Trim(PeerApp), FAdvertAddr);
+  try
+    if not Cli.Connect('', '', TimeoutMS) then
+      begin
+        Error := Cli.LastError;
+        Exit;
+      end;
+    Result := Cli.PutFile(RemotePath, Data, Err, SessionID, CallTimeout);
+    if not Result then
+      Error := Err;
+  finally
+    Cli.Free;
+  end;
+end;
+
+function TShellLFServer.ReceiveFileFromPeer(const PeerApp, RemotePath: string;
+  out Data: TBytes; out Error: string; const SessionID: string;
+  TimeoutMS: uint64): Boolean;
+var
+  Cli: TShellLFClient;
+  CallTimeout: uint64;
+  Err: string;
+begin
+  Result := False;
+  Data := nil;
+  Error := '';
+  if not FStarted then
+    begin
+      Error := 'lf server not started';
+      Exit;
+    end;
+  if Trim(PeerApp) = '' then
+    begin
+      Error := 'receive from peer: empty peer app name';
+      Exit;
+    end;
+  if TimeoutMS > C_ZSHELL_LF_CALL_TIMEOUT then
+    CallTimeout := TimeoutMS
+  else
+    CallTimeout := C_ZSHELL_LF_CALL_TIMEOUT;
+  Cli := TShellLFClient.Create(Trim(PeerApp), FAdvertAddr);
+  try
+    if not Cli.Connect('', '', TimeoutMS) then
+      begin
+        Error := Cli.LastError;
+        Exit;
+      end;
+    Result := Cli.GetFile(RemotePath, Data, Err, SessionID, CallTimeout);
+    if not Result then
+      Error := Err;
+  finally
+    Cli.Free;
+  end;
+end;
+
 procedure TShellLFServer.HandleOp(Input, Output: TDataHnd___; const Op: string);
 var
   InB, OutB: TBytes;
@@ -482,13 +634,129 @@ begin
   FAttached := False;
   FLastError := '';
   FCallCount := 0;
+  FLocalAppName := '';
+  FLocalDir := '';
+  FLocalApp := nil;
+  FLocalService := nil;
+  FOwnsLocalService := False;
+  FLocalActive := False;
+  FLocalCallCount := 0;
 end;
 
 destructor TShellLFClient.Destroy;
 begin
   Disconnect;
+  TeardownLocalApp;
   DisposeObjectAndNil(FLock);
   inherited Destroy;
+end;
+
+function TShellLFClient.EnableLocalApp(const AAppName: string;
+  const ALocalDir: string): Boolean;
+begin
+  FLocalAppName := Trim(AAppName);
+  FLocalDir := Trim(ALocalDir);
+  Result := True;
+end;
+
+procedure TShellLFClient.SetupLocalApp;
+var
+  AppA, DescA, OpA, DescA2: AnsiString;
+begin
+  FLocalApp := nil;
+  FLocalActive := False;
+  // Reusing an existing in-process mesh cannot bind a second app.
+  if FAttached or (FLocalAppName = '') then
+    Exit;
+  if FLocalService = nil then
+    begin
+      FLocalService := TShellService.Create('zshell-lf-local');
+      FOwnsLocalService := True;
+      if FLocalDir <> '' then
+        FLocalService.OpenSession('default', ExpandFileName(FLocalDir));
+    end;
+  AppA := FLocalAppName;
+  DescA := 'zShell reverse file endpoint (' + IntToStr(ZShellProcessID) + ')';
+  FLocalApp := LF_CreateApp(PAnsiChar(AppA), PAnsiChar(DescA));
+  if FLocalApp = nil then
+    Exit;
+  OpA := C_ZSHELL_OP_PING;
+  DescA2 := 'zShell ping: local file endpoint info';
+  LF_RegisterCall(FLocalApp, PAnsiChar(OpA), PAnsiChar(DescA2), Self, @LFCb_LocalPing);
+  OpA := C_ZSHELL_OP_GET_FILE;
+  DescA2 := 'zShell get_file: send a local file to a peer';
+  LF_RegisterCall(FLocalApp, PAnsiChar(OpA), PAnsiChar(DescA2), Self, @LFCb_LocalGetFile);
+  OpA := C_ZSHELL_OP_PUT_FILE;
+  DescA2 := 'zShell put_file: receive a file from a peer';
+  LF_RegisterCall(FLocalApp, PAnsiChar(OpA), PAnsiChar(DescA2), Self, @LFCb_LocalPutFile);
+end;
+
+procedure TShellLFClient.TeardownLocalApp;
+begin
+  FLocalActive := False;
+  if FLocalApp <> nil then
+    begin
+      try
+        LF_FreeApp(FLocalApp);
+      except
+      end;
+      FLocalApp := nil;
+    end;
+  if FOwnsLocalService and (FLocalService <> nil) then
+    begin
+      FLocalService.Free;
+      FLocalService := nil;
+      FOwnsLocalService := False;
+    end;
+end;
+
+procedure TShellLFClient.HandleLocalOp(Input, Output: TDataHnd___; const Op: string);
+var
+  InB, OutB: TBytes;
+  InD, OutD: TDFE;
+  Req: TShellRequest;
+  Resp: TShellResponse;
+begin
+  if FLocalService = nil then
+    Exit;
+  try
+    InB := HandleToBytes(Input);
+    InD := UnpackDFEFromBytes(InB);
+    if InD = nil then
+      begin
+        Resp := NewShellResponse;
+        Resp.Error := 'lf: malformed request frame';
+      end
+    else
+      try
+        Req := DecodeRequest(InD);
+      finally
+        DisposeObject(InD);
+      end;
+    Req.Op := Op;
+    Resp := FLocalService.HandleRequest(Req);
+    OutD := EncodeResponse(Resp);
+    try
+      OutB := PackDFEToBytes(OutD);
+    finally
+      DisposeObject(OutD);
+    end;
+    BytesToHandle(Output, OutB);
+    AtomInc(FLocalCallCount);
+  except
+    on E: Exception do
+      begin
+        try
+          Resp := NewShellResponse;
+          Resp.Error := 'lf local handler exception: ' + E.Message;
+          OutD := EncodeResponse(Resp);
+          OutB := PackDFEToBytes(OutD);
+          DisposeObject(OutD);
+          BytesToHandle(Output, OutB);
+        except
+        end;
+      end;
+  end;
 end;
 
 function TShellLFClient.Connect(const AEndpoint, APassword: string; TimeoutMS: Integer): Boolean;
@@ -518,9 +786,11 @@ begin
           end;
         LF_ResetPrepare;
         EndA := FEndpoint;
-        Rc := LF_PrepareClient(PAnsiChar(EndA), nil);
+        SetupLocalApp;
+        Rc := LF_PrepareClient(PAnsiChar(EndA), FLocalApp);
         if Rc < 0 then
           begin
+            TeardownLocalApp;
             FLastError := 'LF_PrepareClient rejected endpoint: ' + FEndpoint;
             Exit;
           end;
@@ -529,9 +799,11 @@ begin
           begin
             FLastError := 'LF_PrepareDone failed: ' + FEndpoint;
             try LF_ExitMainThread; except end;
+            TeardownLocalApp;
             try LF_Shutdown; except end;
             Exit;
           end;
+        FLocalActive := FLocalApp <> nil;
         ShellLFMeshPrepared := True;
       end;
     AppA := FAppName;
@@ -550,6 +822,7 @@ begin
     if not FAttached then
       begin
         try LF_ExitMainThread; except end;
+        TeardownLocalApp;
         try LF_Shutdown; except end;
         ShellLFMeshPrepared := False;
       end;
@@ -565,14 +838,13 @@ begin
     if not FActive then
       Exit;
     FActive := False;
-    if (not FAttached) and (not ShellLFMeshPrepared) then
+    // When the mesh is owned by an in-process TShellLFServer, leave it alone.
+    if FAttached then
       Exit;
-    if not FAttached then
-      begin
-        try LF_ExitMainThread; except end;
-        try LF_Shutdown; except end;
-        ShellLFMeshPrepared := False;
-      end;
+    try LF_ExitMainThread; except end;
+    TeardownLocalApp;
+    try LF_Shutdown; except end;
+    ShellLFMeshPrepared := False;
   finally
     FLock.Release;
   end;
