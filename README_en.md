@@ -36,6 +36,8 @@ zShell unifies these under one model:
 
 ## Architecture
 
+![zShell remote execution architecture: an agent host sends commands over the LingoFuse TCP mesh to a GPU node and fetches artifacts back](docs/diagrams/architecture.png)
+
 ```mermaid
 flowchart TD
   App["Caller: CLI / agent / service"] --> Agent["Z.Shell.Agent<br/>JSON tool facade"]
@@ -56,6 +58,10 @@ flowchart TD
 
 Transports only move request and response frames: zIPC uses a same-machine shared-memory queue (default queue `zshell`, handler `zshell/request`), ZNetV2 uses TCP (default command `zshell/request`, default port `9840`, optional token authentication on the server), and LingoFuse uses a TCP mesh (default app `ZShell`, default port `9898`, optional password, 12 APIs mapped one-to-one to the 12 operations). All business semantics live in `TShellService` and `TShellSession`, so switching transport does not change calling logic. See `docs/lingofuse-transport.md` for the full remote-GPU flow, Mermaid diagrams, deployment and troubleshooting.
 
+![zShell remote execution flow: seven steps of one real round trip](docs/diagrams/remote-flow.png)
+
+![zShell self-contained repository layout: dependencies ship in-tree, every path is relative, clone and build](docs/diagrams/repo-structure.png)
+
 ---
 
 ## Units
@@ -72,7 +78,7 @@ Transports only move request and response frames: zIPC uses a same-machine share
 
 ## Quick start
 
-Requirements: Windows 10/11 x64, Free Pascal 3.2.2 x86_64-win64 in Delphi mode (`-Mdelphi`). The runtime DLLs (`dep/zNetV2/binary/z_ipc_64.dll` and friends) ship with the repository.
+Requirements: Windows 10/11 x64, Free Pascal 3.2.2 x86_64-win64 in Delphi mode (`-Mdelphi`). The repository is self-contained: `dep/lingofuse`, `dep/zNetV2` and `dep/zIPC` ship in-tree, no external Z library source tree is referenced, and the runtime DLLs (`dep/zNetV2/binary/z_ipc_64.dll` and friends) are copied to the output directory by the build script. `build.ps1` discovers FPC 3.2.2 via `-FpcPath`, `LazarusDir`, the standard Lazarus folder on the system drive / under Program Files, then `PATH`.
 
 Build all demos:
 
@@ -80,7 +86,15 @@ Build all demos:
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-The script creates one `units_<demo>` directory per demo inside the output directory (default is a local temporary directory; override with `-OutDir`, for example `-OutDir .\bin`). Isolated unit directories avoid an intermittent FPC internal error `200510011` in `Z.Core.BigList.inc` when compiling several programs in a row. Nine console demos build with `fpc.exe`; the LCL GUI demo `lf_remote_studio` builds with Lazarus `lazbuild` (override the path with `-LazbuildPath`, default is lazbuild.exe under the Lazarus install directory). `demos/pmmake.pms` registers all 10 projects. Examples below assume the output directory is `.\bin`.
+The script first validates self-containment (required vendored files present, every `-Fu` / `-Fi` search path stays inside the repository, otherwise it stops), then creates one `units_<demo>` directory per demo inside the output directory (default `%TEMP%\zshell_build` on Windows; override with `-OutDir`, for example `-OutDir .\bin`). Isolated unit directories avoid an intermittent FPC internal error `200510011` in `Z.Core.BigList.inc` when compiling several programs in a row. Nine console demos build with `fpc.exe`; the LCL GUI demo `lf_remote_studio` builds with Lazarus `lazbuild` (override the path with `-LazbuildPath`). `demos/pmmake.pms` registers all 10 projects. `-Demo` accepts a comma-separated list, also through `powershell -File`. Examples below assume the output directory is `.\bin`.
+
+Check self-containment without compiling:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1
+```
+
+The script checks 25 required in-repo files, the `unitpath` in `demos/pmmake.pms`, the search/output paths of all 10 `.lpi` files, every `{$I}` include directive, and scans build inputs and docs for leftover absolute paths; it ends with `RESULT  SELF-CONTAINED: PASS (0 problems)`. See `docs/self-contained-build.md` for details.
 
 Run the self test:
 
@@ -158,6 +172,7 @@ Verified on Windows x64 with FPC 3.2.2 and Lazarus `lazbuild` (2026-12-26 update
 - `agent_tool_demo` exits 0 and prints the schema plus 49 lines of tool interaction.
 - LingoFuse cross-process test (two processes over TCP loopback on 127.0.0.1:19891): ping, remote command (renders `render_out.png`, 960x540, 108341 bytes), `get_file` fetch with identical byte count and `put_file` upload all succeed; wrong password fails to connect with `LF_PrepareDone failed`; server stdout shows only `[ready]` and `[stopped]` lines.
 - `lf_remote_studio.exe --smoke` reports `RESULT pass=10 fail=0 ok=true`; real light and dark client-area screenshots (1240x880) are in `docs/screenshots/` and were visually checked.
+- Self-contained clean-clone check (2026-12-26): an anonymous `git clone --depth 1` of the Gitee repository (660 files) built all 10 demos with `build.ps1` (190 s), `shell_selftest.exe` reported `pass=43 fail=0`, `lf_remote_studio.exe --smoke` reported `pass=10 fail=0 ok=true`, `scripts/verify-selfcontained.ps1` reported `SELF-CONTAINED: PASS (0 problems)`, and an `fpc -vt` compile log only opened files inside the clone plus the FPC install configuration.
 - Not yet tested: a real link between two physical machines on a LAN, multi-client concurrency and near-64 MiB transfers.
 
 Limits users must know:

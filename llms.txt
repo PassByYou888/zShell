@@ -10,11 +10,11 @@ Key facts
 - Language: Pascal (Delphi / FPC 3.2.2, -Mdelphi).
 - Validated platform: Windows x64 with FPC 3.2.2 only. Unix and Delphi branches exist in source but are untested.
 - Original code license: MIT, Copyright (c) 2026 LaoZhang (PassByYou888).
-- Vendored dependencies: dep/zNetV2, dep/zIPC and dep/lingofuse (LingoFuse TCP mesh), all MIT, Copyright (c) 2026 LaoZhang; see THIRD_PARTY_NOTICES.md and LICENSES/.
+- Vendored dependencies: dep/zNetV2, dep/zIPC and dep/lingofuse (LingoFuse TCP mesh), all MIT, Copyright (c) 2026 LaoZhang; see THIRD_PARTY_NOTICES.md and LICENSES/. The repository is self-contained: every dependency, search path and {$I} include lives in-tree (no external Z library source tree is referenced); a fresh clone builds directly with build.ps1.
 - Default zIPC queue: zshell; default handler: zshell/request.
 - Default ZNetV2 command: zshell/request; default port: 9840; optional token auth on server.
 - Default LingoFuse app: ZShell; default TCP listen: 0.0.0.0:9898; optional password; 12 APIs named after the 12 operations; max file payload 64 MiB.`n- Self test: 43 checks, expected RESULT pass=43 fail=0 (33 prior + 10 LingoFuse transport checks).`n- GUI demo lf_remote_studio (LCL, 1240x880, light/dark themes): 10 smoke checks, screenshots in docs/screenshots/.
-- Repository root contains source/, demos/, dep/, docs/, build.ps1, build.cmd, LICENSE, THIRD_PARTY_NOTICES.md, LICENSES/, README.md, README_en.md, llms.txt.
+- Repository root contains source/, demos/, dep/, docs/, scripts/, build.ps1, build.cmd, LICENSE, THIRD_PARTY_NOTICES.md, LICENSES/, README.md, README_en.md, llms.txt.
 
 Capabilities
 ------------
@@ -31,7 +31,8 @@ Capabilities
 Quick start
 -----------
 1. Install FPC 3.2.2 x86_64-win64 (or pass -FpcPath to fpc.exe).
-2. Build all demos (10 executables; lf_remote_studio needs lazbuild, pass -LazbuildPath to override the default lazbuild.exe under the Lazarus install directory): powershell -ExecutionPolicy Bypass -File .\build.ps1 -OutDir .\bin
+2. Optional self-containment check (no compile): powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1  -> expected RESULT  SELF-CONTAINED: PASS (0 problems)
+3. Build all demos (10 executables; default output is %TEMP%\zshell_build on Windows; lf_remote_studio needs lazbuild, pass -LazbuildPath to override): powershell -ExecutionPolicy Bypass -File .\build.ps1 -OutDir .\bin
    (each demo uses its own units_<demo> directory to avoid FPC internal error 200510011).
 3. Run self test: .\bin\shell_selftest.exe (expects pass=43 fail=0).
 4. Local CLI: .\bin\shell_cli.exe -c "echo hello"
@@ -59,11 +60,15 @@ Repository index
 - docs/protocol.md: request/response fields, operations, transport mapping.
 - docs/security.md: trust model, token/password limits, network exposure, command execution risks.`n- docs/lingofuse-transport.md: LingoFuse mesh architecture, Mermaid flow and sequence diagrams, 12 API mapping, CLI/GUI usage, deployment, security boundary, troubleshooting.`n- docs/UI_DESIGN.md: lf_remote_studio form/control inventory, font scale, light/dark palette semantics, click paths, automation flags.`n- docs/screenshots/: lf_remote_studio_light.png, lf_remote_studio_dark.png (real 1240x880 client-area captures).
 - docs/dependency-patch-znetv2.md: FPC interface lifetime patch root cause and re-check rules.
+- docs/self-contained-build.md: vendored dependency inventory, relative path sources, build guard, verify script output, clean-clone results, dependency upgrade steps.
+- docs/diagrams/: architecture.png, remote-flow.png, repo-structure.png (vector-drawn by scripts/make_docs_diagrams.ps1, not AI generated).
 - docs/verification.md: verification record and untested platform list.
 - demos/README.md and demos/README_en.md: per-demo parameters and sample runs.
 - THIRD_PARTY_NOTICES.md: third-party attribution, modifications, residual boundaries, maintenance rules.
 - LICENSES/: full MIT texts for zShell/dependencies and license index.
-- build.ps1, build.cmd: build automation.
+- build.ps1, build.cmd: build automation with self-contained guard (missing vendored file or out-of-repo search path stops the build).
+- scripts/verify-selfcontained.ps1: static self-containment verifier (required files, pmmake unitpath, lpi paths, {} includes, absolute path scan).
+- scripts/make_docs_diagrams.ps1: deterministic System.Drawing generator for docs/diagrams/*.png.
 
 Demos
 -----
@@ -82,7 +87,7 @@ Verified on 2026-12-21, Windows x64 + FPC 3.2.2:
 - shell_selftest.exe reports pass=43 fail=0 (33 in the 2026-12-21 baseline); CrossSocket log lines = 0 with QuietMode.
 - Cross-process zIPC: ping returns pong; exec echo returns hello-ipc; env var persists in same session; exit code 0.
 - Cross-process ZNetV2: ping returns pong; exec echo returns quiet-net; env var persists in same session; wrong token returns [error] unauthorized.
-- agent_tool_demo exits 0 with schema and 49 lines of tool results.`n`nVerified on 2026-12-26, Windows x64 + FPC 3.2.2 + Lazarus lazbuild:`n- build.ps1 builds all 10 executables.`n- shell_selftest.exe reports pass=43 fail=0 (new group E: 10 LingoFuse TCP checks).`n- Cross-process over TCP loopback (lf_shell_server.exe + lf_shell_client.exe on 127.0.0.1:19891): ping, remote command (render_out.png 960x540 108341 bytes), get_file fetch with identical byte count, put_file upload all succeed (exit 0); wrong password fails to connect with "LF_PrepareDone failed"; server prints only [ready] and [stopped] lines.`n- lf_remote_studio.exe --smoke reports RESULT pass=10 fail=0 ok=true; light and dark client-area screenshots taken and visually checked.`n- Real two-physical-machine LAN link not yet tested.
+- agent_tool_demo exits 0 with schema and 49 lines of tool results.`n`nVerified on 2026-12-26, Windows x64 + FPC 3.2.2 + Lazarus lazbuild:`n- build.ps1 builds all 10 executables.`n- shell_selftest.exe reports pass=43 fail=0 (new group E: 10 LingoFuse TCP checks).`n- Cross-process over TCP loopback (lf_shell_server.exe + lf_shell_client.exe on 127.0.0.1:19891): ping, remote command (render_out.png 960x540 108341 bytes), get_file fetch with identical byte count, put_file upload all succeed (exit 0); wrong password fails to connect with "LF_PrepareDone failed"; server prints only [ready] and [stopped] lines.`n- lf_remote_studio.exe --smoke reports RESULT pass=10 fail=0 ok=true; light and dark client-area screenshots taken and visually checked.`n- Self-contained clean-clone check (same date): anonymous git clone --depth 1 from Gitee (660 files) built all 10 demos via build.ps1 in 190 s; shell_selftest pass=43 fail=0; lf_remote_studio --smoke pass=10 fail=0 ok=true; verify-selfcontained.ps1 PASS (0 problems); fpc -vt compile log only opened files inside the clone plus FPC install config.`n- Real two-physical-machine LAN link not yet tested.
 
 Limits
 ------

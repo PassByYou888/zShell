@@ -35,6 +35,8 @@ zShell 把这些事情统一到同一套模型里：
 
 ## 架构总览
 
+![zShell 远程执行架构：智能体机经 LingoFuse TCP 网格把命令发给 GPU 节点，再取回产物](docs/diagrams/architecture.png)
+
 ```mermaid
 flowchart TD
   App["调用方：CLI / 智能体 / 业务进程"] --> Agent["Z.Shell.Agent<br/>JSON 工具门面"]
@@ -78,6 +80,8 @@ sequenceDiagram
   Agent->>Agent: 落盘并预览 / 交给下游
 ```
 
+![zShell 远程执行流程：一次真实回环的七个步骤](docs/diagrams/remote-flow.png)
+
 ---
 
 ## 目录结构
@@ -87,10 +91,13 @@ sequenceDiagram
 - `dep/zNetV2/`：ZNetV2 依赖副本（源码、二进制运行库、自带文档与许可），其中 `Z.ShellRunner` 提供跨平台子进程执行与管道封装，`ZNetV2` 本身提供网络传输。
 - `dep/zIPC/`：zIPC 依赖副本（C/C++ 源码、Pascal 侧使用的运行库与许可）。
 - `dep/lingofuse/`：LingoFuse 依赖副本（`Z.LingoFuse_Core.pas`、`Z.LingoFuse_Export.pas`、`Z.Net.C4.LingoFuse.pas`、`Z.LingoFuse_System_ProcessID.inc`），提供 TCP 网格与跨语言调用；只改了 3 处 `{$I}` 路径指向 `dep/zNetV2/source/Z.Define.inc`。
-- `docs/`：架构、协议、安全、LingoFuse 传输、界面设计、依赖补丁说明与验证记录；`docs/screenshots/` 存实机截图。
+- `docs/`：架构、协议、安全、LingoFuse 传输、界面设计、依赖补丁说明、自包含构建说明与验证记录；`docs/screenshots/` 存实机截图，`docs/diagrams/` 存架构图、仓库结构图与流程图。
+- `scripts/`：`verify-selfcontained.ps1`（自包含核验：依赖文件、搜索路径、包含指令、绝对路径扫描）与 `make_docs_diagrams.ps1`（矢量重绘 `docs/diagrams/` 的图）。
 - `build.ps1` / `build.cmd`：一键构建全部示例的 Windows 脚本。
 - `LICENSE`、`THIRD_PARTY_NOTICES.md`、`LICENSES/`：许可与第三方归属材料。
 - `llms.txt`：给大模型阅读的仓库速览。
+
+![zShell 仓库自包含结构：依赖随仓、路径全相对、克隆即可编译](docs/diagrams/repo-structure.png)
 
 ---
 
@@ -111,8 +118,8 @@ sequenceDiagram
 ### 环境要求
 
 - Windows 10/11 x64（本轮唯一完整实测平台）。
-- Free Pascal 3.2.2 x86_64-win64（`fpc.exe`），Delphi 模式（`-Mdelphi`）。脚本会优先寻找常见的 Lazarus FPC 3.2.2 安装位置，也可以用 `-FpcPath` 指定。
-- 不需要额外安装网络或 IPC 运行库：`dep/zNetV2/binary/z_ipc_64.dll` 等随仓库提供，构建脚本会自动复制到输出目录。
+- Free Pascal 3.2.2 x86_64-win64（`fpc.exe`），Delphi 模式（`-Mdelphi`）。脚本按 `-FpcPath`、`LazarusDir`、系统盘/Program Files 下的标准 Lazarus 目录、`PATH` 的顺序自动寻找 FPC 3.2.2；也可手动指定。
+- 仓库自包含：`dep/lingofuse`、`dep/zNetV2`、`dep/zIPC` 随仓携带，不需要安装或引用任何外部 Z 库源码目录，也不需要额外安装网络或 IPC 运行库（`dep/zNetV2/binary/z_ipc_64.dll` 随仓库提供并由构建脚本复制到输出目录）。克隆后可直接运行 `powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1` 自检，详见 [docs/self-contained-build.md](docs/self-contained-build.md)。
 
 ### 构建
 
@@ -126,9 +133,17 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 .\build.ps1 -OutDir .\bin -Demo shell_cli,shell_selftest -Clean
 ```
 
-脚本会为每个示例建立独立的 `units_<demo>` 单元输出目录，并把 `z_ipc_64.dll` 复制到输出目录。默认输出到本机临时构建目录，可用 `-OutDir` 覆盖。下文示例命令假设输出目录是仓库下的 `bin`（即使用 `-OutDir .\bin`，该目录已被 `.gitignore` 忽略）；若使用默认临时目录，把命令里的 `.\bin\` 换成实际输出目录即可。之所以每个示例独立 `-FU` 目录，是因为多台 FPC 程序共用同一个单元输出目录连续编译时，`Z.Core.BigList.inc` 偶发内部编译器错误 `200510011`；隔离后 10 个示例全部稳定编译。
+脚本会做三件事：先校验自包含（`dep/` 必需文件齐全、所有 `-Fu` / `-Fi` 搜索路径都在仓库内，否则直接报错停下）；再为每个示例建立独立的 `units_<demo>` 单元输出目录；最后把 `z_ipc_64.dll` 复制到输出目录。默认输出到本机临时目录下的 `zshell_build`（Windows 为 `%TEMP%\zshell_build`），可用 `-OutDir` 覆盖。`-Demo` 支持逗号分隔（通过 `powershell -File` 调用也能识别）。下文示例命令假设输出目录是仓库下的 `bin`（即使用 `-OutDir .\bin`，该目录已被 `.gitignore` 忽略）；若使用默认临时目录，把命令里的 `.\bin\` 换成实际输出目录即可。之所以每个示例独立 `-FU` 目录，是因为多台 FPC 程序共用同一个单元输出目录连续编译时，`Z.Core.BigList.inc` 偶发内部编译器错误 `200510011`；隔离后 10 个示例全部稳定编译。
 
-其中 9 个控制台示例用 `fpc.exe` 编译；图形界面示例 `lf_remote_studio` 需要 Lazarus（脚本通过 `-LazbuildPath` 指定 `lazbuild.exe`，默认取 Lazarus 安装目录下的 `lazbuild.exe`），构建产物 `lf_remote_studio.exe` 与演示脚本 `scripts/make_demo_png.ps1` 会被复制到输出目录。`demos/pmmake.pms` 已登记全部 10 个工程，可用 `pmmake` 批量重建 `.lpi`。
+其中 9 个控制台示例用 `fpc.exe` 编译；图形界面示例 `lf_remote_studio` 需要 Lazarus（脚本通过 `-LazbuildPath` 指定 `lazbuild.exe`，默认从 FPC 路径向上或从 Lazarus 目录查找），构建产物 `lf_remote_studio.exe` 与演示脚本 `scripts/make_demo_png.ps1` 会被复制到输出目录。`demos/pmmake.pms` 已登记全部 10 个工程，可用 `pmmake` 批量重建 `.lpi`。
+
+不编译、只核对仓库是否自包含：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1
+```
+
+该脚本检查 25 项随仓必需文件、`demos/pmmake.pms` 的 `unitpath`、10 个 `.lpi` 的搜索/输出路径、全部 `{$I}` 包含指令，并扫描构建文件与文档中是否残留绝对路径；通过时最后一行是 `RESULT  SELF-CONTAINED: PASS (0 problems)`。
 
 ### 运行自测
 
@@ -248,8 +263,9 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 - LingoFuse 跨进程实测（2026-12-26）：`lf_shell_server` 与 `lf_shell_client` 两个独立进程经 TCP 网格完成 ping、远程执行与产物取回；错误密码连接失败并报 `LF_PrepareDone failed`。
 - `lf_remote_studio.exe --smoke` 输出 `RESULT pass=10 fail=0 ok=true`（服务启动、连接、ping、session_open、submit + 异步结果、put_file、get_file 字节一致、缺失文件报错、远程出图脚本、预览解码），浅/深双主题实机截图见 `docs/screenshots/`。
 - `agent_tool_demo` 退出码 0，完整输出工具 Schema 与 49 行工具交互记录。
+- 自包含洁净克隆复验（2026-12-26）：从 Gitee 匿名 `git clone --depth 1`（660 个文件）到全新目录，直接运行 `build.ps1` 编译全部 10 个示例通过（190 s），`shell_selftest.exe` 输出 `pass=43 fail=0`，`lf_remote_studio.exe --smoke` 输出 `pass=10 fail=0 ok=true`，`scripts/verify-selfcontained.ps1` 输出 `SELF-CONTAINED: PASS (0 problems)`；`fpc -vt` 编译日志显示除 FPC 安装配置外只打开克隆目录内的文件。
 
-完整记录与数字见 [docs/verification.md](docs/verification.md)。
+完整记录与数字见 [docs/verification.md](docs/verification.md)，自包含构建细节见 [docs/self-contained-build.md](docs/self-contained-build.md)。
 
 未验证或需要使用者注意的边界：
 
