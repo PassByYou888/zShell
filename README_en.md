@@ -2,9 +2,17 @@
 
 > **Development philosophy: human-centered, AI-assisted.** All of Lao Zhang's projects follow this principle: without AI, people can still competently take over and continue the existing development. For example, you can take a repository's code and carry on development completely independently of AI, relying on the source code, documentation and standard engineering workflows; AI is a force that accelerates development, not a barrier to taking over a project.
 
-**zShell is a cross-platform shell execution library for AI agents and multi-process programs, written in Pascal (Delphi and Free Pascal).** It wraps "run a command locally or remotely" into reusable sessions and jobs. It can be embedded in-process as a local command runner, or expose shell capability to other processes, tools and agents on the same machine through **zIPC** (shared-memory RPC) or across the network through **ZNetV2** (TCP proxy).
+**zShell is a cross-platform shell execution library for AI agents and multi-process programs, written in Pascal (Delphi and Free Pascal).** It wraps "run a command locally or remotely" into reusable sessions and jobs. It can be embedded in-process as a local command runner, or expose shell capability to other processes, tools and agents on the same machine through **zIPC** (shared-memory RPC), across the network through **ZNetV2** (TCP proxy), or through the **LingoFuse TCP mesh** (12 same-named APIs plus a binary get_file/put_file channel). With the LingoFuse transport, an agent machine without a GPU can send a command to a GPU machine that runs no agent, then pull the generated image back byte-for-byte.
 
-The original core library (`source/`, six units) and the seven demos are MIT licensed. `dep/zNetV2` and `dep/zIPC` are vendored copies of upstream Z-family dependencies and keep their own MIT attribution and license terms. See `THIRD_PARTY_NOTICES.md`, `LICENSES/` and the licensing risk checklist below.
+The original core library (`source/`, seven units) and the ten demos are MIT licensed. `dep/zNetV2`, `dep/zIPC` and `dep/lingofuse` are vendored copies of upstream Z-family dependencies and keep their own MIT attribution and license terms. See `THIRD_PARTY_NOTICES.md`, `LICENSES/` and the licensing risk checklist below.
+
+---
+
+## UI preview: lf_remote_studio (remote execution studio)
+
+![lf_remote_studio light theme](docs/screenshots/lf_remote_studio_light.png)
+
+![lf_remote_studio dark theme](docs/screenshots/lf_remote_studio_dark.png)
 
 ---
 
@@ -16,7 +24,7 @@ zShell unifies these under one model:
 
 - **Stateful sessions (`TShellSession`)**: each session keeps its own working directory, environment table, command history and job table, with built-ins `cd`/`chdir`, `pwd`, `set`/`export`, `unset`, `env`, `echo`, `help`, `history`, `jobs` and `kill`.
 - **Sync execution and async jobs**: synchronous calls take a millisecond timeout; background jobs return a `job_id` immediately and support status/result polling, stdin writes, stdin close and kill.
-- **One service layer, three access paths**: `TShellService` handles request semantics; the same protocol is reachable in-process, over zIPC for same-machine RPC, or over ZNetV2 as a remote shell proxy.
+- **One service layer, four access paths**: `TShellService` handles request semantics; the same protocol is reachable in-process, over zIPC for same-machine RPC, over ZNetV2 as a remote shell proxy, or over a LingoFuse TCP mesh for remote execution with artifact transfer.
 - **Agent tool facade (`TShellAgentTool`)**: returns a function-calling tool schema as JSON and serialises every tool result as JSON.
 - **Cross-platform design**: `cmd.exe` on Windows and `/bin/sh` on Unix, written for both Delphi and FPC. This round is validated on Windows x64 with FPC 3.2.2 only; other platforms are unverified (see "Verification and limits").
 
@@ -36,21 +44,24 @@ flowchart TD
   Proto --> Net["Z.Shell.Net"]
   IPC --> ZIPC["zIPC shared-memory queue"]
   Net --> ZNet["ZNetV2 network proxy"]
+  Proto --> LF["Z.Shell.LingoFuse"]
+  LF --> Mesh["LingoFuse TCP mesh<br/>12 same-named APIs, one callback per op"]
   Local --> Runner["Z.ShellRunner<br/>platform child process and pipes"]
   Runner --> OS["System shell: cmd.exe / /bin/sh"]
 ```
 
-Transports only move request and response frames: zIPC uses a same-machine shared-memory queue (default queue `zshell`, handler `zshell/request`), and ZNetV2 uses TCP (default command `zshell/request`, default port `9840`, optional token authentication on the server). All business semantics live in `TShellService` and `TShellSession`, so switching transport does not change calling logic.
+Transports only move request and response frames: zIPC uses a same-machine shared-memory queue (default queue `zshell`, handler `zshell/request`), ZNetV2 uses TCP (default command `zshell/request`, default port `9840`, optional token authentication on the server), and LingoFuse uses a TCP mesh (default app `ZShell`, default port `9898`, optional password, 12 APIs mapped one-to-one to the 12 operations). All business semantics live in `TShellService` and `TShellSession`, so switching transport does not change calling logic. See `docs/lingofuse-transport.md` for the full remote-GPU flow, Mermaid diagrams, deployment and troubleshooting.
 
 ---
 
 ## Units
 
 - `Z.Shell.Session.pas`: `TShellSession`, `TShellJob`, `TShellJobThread`, `TShellResult`, `TShellLineCollector`; built-ins, Windows `cmd.exe` wrapper and Unix `/bin/sh` launch, timeout kill, stdin handling, job listing.
-- `Z.Shell.Protocol.pas`: `TShellRequest` / `TShellResponse`, operation constants (`ping`, `session_open`, `submit`, `status`, `result`, `kill`, `stdin`, `stdin_close`, `jobs`, `close_session`), DFE encode/decode, byte packing, JSON escaping, job state mapping.
-- `Z.Shell.Service.pas`: `TShellService`, thread-safe multi-session router with DFE and byte entry points.
+- `Z.Shell.Protocol.pas`: `TShellRequest` / `TShellResponse`, operation constants (`ping`, `session_open`, `submit`, `status`, `result`, `kill`, `stdin`, `stdin_close`, `jobs`, `close_session`, `get_file`, `put_file`), `Payload: TBytes` (up to 64 MiB) for binary files, DFE encode/decode, byte packing, JSON escaping, job state mapping.
+- `Z.Shell.Service.pas`: `TShellService`, thread-safe multi-session router with DFE and byte entry points; implements `get_file` / `put_file` relative to the session working directory.
 - `Z.Shell.IPC.pas`: `TShellIPCServer` / `TShellIPCClient` over zIPC. The zIPC callback thread only enqueues work and never blocks waiting for a job.
 - `Z.Shell.Net.pas`: `TShellNetServer` / `TShellNetClient` over ZNetV2, token authentication and asynchronous result polling.
+- `Z.Shell.LingoFuse.pas`: `TShellLFServer` / `TShellLFClient` over a LingoFuse TCP mesh; one `cdecl` callback per operation, `result` forced non-blocking (WaitMS=0) so mesh worker threads are never held, `GetFile` / `PutFile` binary channel, same-process mesh reuse via `ShellLFMeshPrepared`.
 - `Z.Shell.Agent.pas`: `TShellAgentTool` with `DescribeTools`, `RunCommand`, `StartJob`, `GetJob`, `KillJob`, `SendStdin`, `CloseStdin`, `ChangeDir`, `ListJobs`.
 
 ---
@@ -65,7 +76,7 @@ Build all demos:
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-The script creates one `units_<demo>` directory per demo inside the output directory (default is a local temporary directory; override with `-OutDir`, for example `-OutDir .\bin`). Isolated unit directories avoid an intermittent FPC internal error `200510011` in `Z.Core.BigList.inc` when compiling several programs in a row. Examples below assume the output directory is `.\bin`.
+The script creates one `units_<demo>` directory per demo inside the output directory (default is a local temporary directory; override with `-OutDir`, for example `-OutDir .\bin`). Isolated unit directories avoid an intermittent FPC internal error `200510011` in `Z.Core.BigList.inc` when compiling several programs in a row. Nine console demos build with `fpc.exe`; the LCL GUI demo `lf_remote_studio` builds with Lazarus `lazbuild` (override the path with `-LazbuildPath`, default is lazbuild.exe under the Lazarus install directory). `demos/pmmake.pms` registers all 10 projects. Examples below assume the output directory is `.\bin`.
 
 Run the self test:
 
@@ -73,7 +84,7 @@ Run the self test:
 & .\bin\shell_selftest.exe
 ```
 
-Expected last line: `RESULT  pass=33 fail=0`.
+Expected last line: `RESULT  pass=43 fail=0` (groups A-E: local sessions 15, service protocol 3, zIPC 8, ZNetV2 7, LingoFuse TCP 10).
 
 Local CLI:
 
@@ -105,7 +116,7 @@ ZNetV2 remote shell proxy (terminal A, then terminal B):
 
 The last command prints `[error] unauthorized`. `--interactive` starts an interactive remote shell.
 
-Agent tool demo:
+LingoFuse remote execution (agent machine without GPU -> GPU node, then fetch the artifact):
 
 ```powershell
 .\bin\agent_tool_demo.exe
@@ -123,7 +134,10 @@ It prints the tool JSON schema and a scripted sequence of tool calls (exec, back
 - `demos/ipc_shell_client`: zIPC client (`--queue`, `--session`, `--timeout`, `--exec`, `--interactive`, `--ping`).
 - `demos/net_shell_server`: ZNetV2 remote shell server (`--host`, `--port`, `--token`, `--cwd`, `--run-ms`).
 - `demos/net_shell_client`: ZNetV2 remote client (`--host`, `--port`, `--token`, `--ping`, `--exec`, `--interactive`).
-- `demos/shell_selftest`: 33 end-to-end checks across local sessions, service protocol, zIPC and ZNetV2.
+- `demos/lf_shell_server`: LingoFuse TCP mesh server (GPU-node role; `--app`, `--listen`, `--advert`, `--password`, `--cwd`, `--run-ms`).
+- `demos/lf_shell_client`: LingoFuse client (agent role; `--app`, `--endpoint`, `--password`, `--session`, `--timeout`, `--ping`, `--cmd`, `--fetch`, `--upload`).
+- `demos/lf_remote_studio`: LCL GUI "remote execution studio" with four cards, light/dark themes, `--smoke` self check and `--auto --shot` screenshots.
+- `demos/shell_selftest`: 43 end-to-end checks across local sessions, service protocol, zIPC, ZNetV2 and LingoFuse TCP.
 
 See `demos/README.md` (Chinese) and `demos/README_en.md` for details.
 
@@ -131,19 +145,22 @@ See `demos/README.md` (Chinese) and `demos/README_en.md` for details.
 
 ## Verification and limits
 
-Verified in this round on Windows x64 with FPC 3.2.2:
+Verified on Windows x64 with FPC 3.2.2 and Lazarus `lazbuild` (2026-12-26 update; 2026-12-21 baseline figures in parentheses):
 
-- `build.ps1` builds all seven executables from a clean output directory.
-- `shell_selftest.exe` reports `pass=33 fail=0`; CrossSocket log noise is zero lines with quiet mode enabled.
+- `build.ps1` builds all ten executables from a clean output directory (seven in the baseline).
+- `shell_selftest.exe` reports `pass=43 fail=0` (33 in the baseline); CrossSocket log noise is zero lines with quiet mode enabled.
 - Cross-process zIPC test passes: ping, command execution, environment persistence in the same session, exit code 0.
 - Cross-process ZNetV2 test passes: ping, command execution, environment persistence in the same session, wrong token rejected; server stdout only prints the `[ready]` line.
 - `agent_tool_demo` exits 0 and prints the schema plus 49 lines of tool interaction.
+- LingoFuse cross-process test (two processes over TCP loopback on 127.0.0.1:19891): ping, remote command (renders `render_out.png`, 960x540, 108341 bytes), `get_file` fetch with identical byte count and `put_file` upload all succeed; wrong password fails to connect with `LF_PrepareDone failed`; server stdout shows only `[ready]` and `[stopped]` lines.
+- `lf_remote_studio.exe --smoke` reports `RESULT pass=10 fail=0 ok=true`; real light and dark client-area screenshots (1240x880) are in `docs/screenshots/` and were visually checked.
+- Not yet tested: a real link between two physical machines on a LAN, multi-client concurrency and near-64 MiB transfers.
 
 Limits users must know:
 
 - Linux, macOS and BSD are not tested here. The source has Windows and Unix branches and zIPC ships a Linux build script, but each target platform must be built and re-tested by the user.
 - Delphi (Win32/Win64) is not tested; only FPC 3.2.2 x86_64-win64 is verified.
-- ZNetV2 transport is not encrypted. Token authentication prevents unauthorised calls but not eavesdropping or man-in-the-middle attacks. Never expose the server directly to the public internet or untrusted networks; bind to loopback or a private network, or place it behind TLS/VPN.
+- Neither ZNetV2 nor the LingoFuse mesh is encrypted. Token / password authentication prevents unauthorised calls but not eavesdropping or man-in-the-middle attacks. The `get_file` / `put_file` channel is relative to the session working directory but is not a sandbox. Never expose the server directly to the public internet or untrusted networks; bind to loopback or a private network, or place it behind TLS/VPN/SSH tunnel.
 - Remote execution runs arbitrary commands with the server process's privileges and has no sandbox or command whitelist. Only serve trusted clients.
 - zShell carries one runtime lifecycle patch and one config replacement inside `dep/zNetV2`; see `docs/dependency-patch-znetv2.md`. Re-check the patch when updating the vendored dependency.
 
@@ -154,9 +171,9 @@ Limits users must know:
 This checklist is not legal advice and gives no warranty of clean title. Users bear all risks and compliance obligations of use, modification and redistribution.
 
 - **License model**: `source/` and `demos/` are original works under the MIT License (Copyright (c) 2026 LaoZhang / PassByYou888). The root `LICENSE` states MIT for the whole repository while third-party parts keep their upstream licenses; dependencies are not relabelled as original zShell work.
-- **Third-party dependencies**: `dep/zNetV2` and `dep/zIPC` are vendored from the upstream Z-family repositories and are MIT licensed (Copyright (c) 2026 LaoZhang), covering source, docs and runtime binaries. File-level origin, modifications and notices are listed in `THIRD_PARTY_NOTICES.md`; full license texts are in `LICENSES/`.
+- **Third-party dependencies**: `dep/zNetV2`, `dep/zIPC` and `dep/lingofuse` are vendored from the upstream Z-family repositories and are MIT licensed (Copyright (c) 2026 LaoZhang), covering source, docs and runtime binaries. The three `dep/lingofuse` Pascal units only had their `{$I}` include path repointed to `..\zNetV2\source\Z.Define.inc`. File-level origin, modifications and notices are listed in `THIRD_PARTY_NOTICES.md`; full license texts are in `LICENSES/`.
 - **Bundled binaries**: besides `z_ipc_*`, `dep/zNetV2/binary/` ships third-party native DLLs for jemalloc, tcmalloc, mimalloc and Snappy, with upstream documentation files. They are not original zShell work; verify and keep their upstream license notices (BSD-2-Clause, BSD-3-Clause, MIT and others). For commercial redistribution, prefer the upstream release packages or add the complete license texts.
-- **Modification notice**: one runtime patch (`dep/zNetV2/source/Z.FP.Net.CrossSocket.Base.pas`) and one configuration replacement (`dep/zNetV2/source/Z.Define.inc`) are zShell modifications for FPC compatibility. Both are noted in the notices file and source comments; all other dependency files match the upstream copies.
+- **Modification notice**: one runtime patch (`dep/zNetV2/source/Z.FP.Net.CrossSocket.Base.pas`), one configuration replacement (`dep/zNetV2/source/Z.Define.inc`) and the `{$I}` include-path repoint in three `dep/lingofuse` units are zShell modifications. All are noted in the notices file and source comments; all other dependency files match the upstream copies.
 - **Security and operations risk**: zShell executes real system commands. Remote mode gives any authenticated client the shell privileges of the server account. Assess network isolation, least-privilege accounts and auditing yourself.
 - **No warranty**: software is provided "as is" without any express or implied warranty. Test functionality, performance and security on your target platform yourself.
 - **Quick self-check**: redistributing source or binaries? Keep the root `LICENSE`, `THIRD_PARTY_NOTICES.md`, `LICENSES/` and source headers. Closed-source redistribution? MIT allows it if copyright and license notices are kept. Commercially redistributing the bundled third-party DLLs? Add their full upstream license texts first. Not accepting any of these risks? Do not use or redistribute, or replace the components with your own implementation.
@@ -165,7 +182,7 @@ This checklist is not legal advice and gives no warranty of clean title. Users b
 
 ## Related projects and acknowledgements
 
-zShell depends on and vendors the Z-family upstream projects **zNetV2** (network transport, `Z.ShellRunner` cross-platform child process runner, shared core library) and **zIPC** (shared-memory same-machine RPC), including the `Z.IPC.API` / `Z.IPC.Helper` Pascal bindings in zNetV2. Thanks to those upstream works. zShell combines them into an embeddable, remotable, agent-ready shell execution layer and documents the FPC interface lifetime pitfall it hit and fixed so others can reuse the solution.
+zShell depends on and vendors the Z-family upstream projects **zNetV2** (network transport, `Z.ShellRunner` cross-platform child process runner, shared core library) **zIPC** (shared-memory same-machine RPC) and **LingoFuse** (TCP mesh, cross-language calls, C ABI export; `dep/lingofuse`), including the `Z.IPC.API` / `Z.IPC.Helper` Pascal bindings in zNetV2. Thanks to those upstream works. zShell combines them into an embeddable, remotable, agent-ready shell execution layer and documents the FPC interface lifetime pitfall it hit and fixed so others can reuse the solution.
 
 ---
 

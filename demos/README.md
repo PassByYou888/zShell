@@ -1,6 +1,8 @@
 # zShell 示例说明
 
-7 个示例都在 `demos/<name>/<name>.lpr`，共用仓库 `source/` 与 `dep/` 下的单元。按根目录 `README.md` 构建后，可执行文件位于输出目录（例如 `bin/`），`z_ipc_64.dll` 会与可执行文件放在同一目录，直接运行即可，无需手动配置 PATH。
+10 个示例都在 `demos/<name>/` 下（`.lpr` 源码 + `.lpi` Lazarus 工程，GUI 示例另带 `.lfm` 窗体设计文件），共用仓库 `source/` 与 `dep/` 下的单元。按根目录 `README.md` 构建后，可执行文件位于输出目录（例如 `bin/`），`z_ipc_64.dll` 会与可执行文件放在同一目录，直接运行即可，无需手动配置 PATH。
+
+示例分三类：本地/同机演示（`shell_cli`、`agent_tool_demo`、`ipc_shell_server` / `ipc_shell_client`）、网络演示（`net_shell_server` / `net_shell_client`）、LingoFuse TCP 网格远程执行演示（`lf_shell_server` / `lf_shell_client` / `lf_remote_studio`）；`shell_selftest` 覆盖全部传输层的端到端自测。
 
 ## shell_cli
 
@@ -103,6 +105,61 @@ ZNetV2 远程 Shell 客户端。
 - `--exec <command>`：执行单条命令。
 - `--interactive`：交互式远程 Shell。
 
+## lf_shell_server
+
+LingoFuse TCP 网格上的 zShell 远程执行节点，典型角色是「有 GPU、没有智能体的执行机」。启动后加入 LingoFuse 网格并把 zShell 的 12 个操作注册成同名 API（`ping`、`session_open`、`submit`、`status`、`result`、`kill`、`stdin`、`stdin_close`、`jobs`、`close_session`、`get_file`、`put_file`）。启动后打印：
+
+```text
+[ready] zShell LingoFuse server app="ZShell" listen=0.0.0.0:9898 advert=... auth=True pid=1234 cwd="..."
+```
+
+参数：
+
+- `--app <name>`：LingoFuse 应用名，默认 `ZShell`。
+- `--listen <addr:port>`：TCP 监听地址，默认 `0.0.0.0:9898`。
+- `--advert <addr:port>`：向网格通告的地址；跨机部署时填其他机器可访问的本机地址，留空时由监听地址推导（`0.0.0.0` 换为 `127.0.0.1`）。
+- `--password <secret>`：接入密码；设置后客户端必须携带相同值。
+- `--cwd <dir>`：默认会话工作目录，远程命令与 `get_file` 的相对路径都相对它解析。
+- `--run-ms <ms>`：运行时长，到时自动退出并打印 `[stopped] lf_calls=... requests=... sessions=...`；0 表示持续运行。
+
+安全提醒：与 `net_shell_server` 相同，拿到合法连接等价于拿到该账户的 Shell 权限，且 LingoFuse 网格不加密；只用于受信任内网或 SSH 隧道，详见 `docs/security.md` 与 `docs/lingofuse-transport.md`。
+
+## lf_shell_client
+
+LingoFuse zShell 客户端，典型角色是「有智能体、没有 GPU 的调用机」。按命令行出现顺序执行动作，全部成功退出码 0，任一失败退出码 1；不带动作时默认执行一次 `--ping`。
+
+```powershell
+.\bin\lf_shell_client.exe --endpoint 192.168.1.20:9898 --password lf-pass-1 --ping
+.\bin\lf_shell_client.exe --endpoint 192.168.1.20:9898 --password lf-pass-1 --cmd "powershell -NoProfile -ExecutionPolicy Bypass -File make_demo_png.ps1 -Out render_out.png" --fetch render_out.png .\render_out.png
+.\bin\lf_shell_client.exe --endpoint 192.168.1.20:9898 --password lf-pass-1 --upload job.json remote_job.json
+```
+
+- `--app <name>`：目标应用名，默认 `ZShell`。
+- `--endpoint <host:port>`：服务端 LingoFuse 端点，默认 `127.0.0.1:9898`。
+- `--password <secret>`：接入密码。
+- `--session <id>`：会话标识，默认 `default`。
+- `--timeout <ms>`：单次调用与命令等待预算，默认 15000。
+- `--ping`：调用 `ping` API 并打印 `[ping] zShell service "..." ...`。
+- `--cmd <command>`：提交命令并轮询 `result`，打印 stdout/stderr 与 `[cmd] state=done exit=0 duration=...ms`。
+- `--fetch <remote> <local>`：经 `get_file` 取回远程文件（≤ 64 MiB，二进制安全）并写到本地，打印 `[fetch] remote -> local (N bytes)`。
+- `--upload <local> <remote>`：经 `put_file` 上传本地文件到远程，打印 `[upload] local -> remote (N bytes)`。
+
+## lf_remote_studio
+
+LCL 图形界面演示「zShell 远程执行工作室 · LingoFuse TCP」，单窗口四张卡片：① 本机节点（启动/停止内置 `TShellLFServer`，模拟 GPU 执行端）→ ② 远程连接（填端点与密码，连接、Ping、断开）→ ③ 远程作业（选快捷示例或自填命令，点「远程执行」看输出）→ ④ 产物回传（点「取回并预览」把远程产物经 `get_file` 拉回并显示在预览区）。右上角可切换浅色/深色主题并记住选择；「生成演示图 render_out.png」示例由随附脚本 `scripts/make_demo_png.ps1` 用 System.Drawing 矢量绘制一张 960×540 的流程图 PNG，用于模拟 GPU 节点的产物，换成真实生图命令即可用于实际场景。
+
+```powershell
+.\bin\lf_remote_studio.exe                                # 本机同时演两端
+.\bin\lf_remote_studio.exe --auto --preset=2 --theme=dark  # 自动演示：起节点 → 连接 → 远程出图 → 取回预览
+.\bin\lf_remote_studio.exe --smoke --log=smoke.log         # 无界面自检，10 项断言
+```
+
+- `--auto --preset=N`：自动完成全流程，`N` 为快捷示例序号（默认 2 = 生成演示图）。
+- `--shot=<png>`：保存纯客户区截图后退出；`--theme=light|dark` 本次主题覆盖；`--session=<name>` 本次应用名（避免同机串扰）。
+- `--smoke`：内置 10 项自检（服务启动、连接、ping、session_open、submit + 异步结果、put_file、get_file 字节一致、缺失文件报错、远程出图脚本、预览解码）。
+
+界面设计、点击路径与主题说明见 `docs/UI_DESIGN.md`，协议与部署见 `docs/lingofuse-transport.md`；实机截图在 `docs/screenshots/lf_remote_studio_light.png` 与 `lf_remote_studio_dark.png`。
+
 ## shell_selftest
 
 端到端自测程序，无参数，直接运行：
@@ -111,4 +168,4 @@ ZNetV2 远程 Shell 客户端。
 & .\bin\shell_selftest.exe
 ```
 
-按 A、B、C、D 四组顺序测试并逐项打印 `PASS` 或 `FAIL`，最后输出 `RESULT  pass=33 fail=0`。四组分别是本地会话（15 项）、服务层协议（3 项）、zIPC（8 项）、ZNetV2（7 项）。自测内部会临时启动 zIPC 与 ZNetV2 服务并使用本地回环端口，不访问外部网络。若某一项失败，退出码非零。
+按 A、B、C、D、E 五组顺序测试并逐项打印 `PASS` 或 `FAIL`，最后输出 `RESULT  pass=43 fail=0`。五组分别是本地会话（15 项）、服务层协议（3 项）、zIPC（8 项）、ZNetV2（7 项）、LingoFuse TCP 传输（10 项：服务启动、客户端连接、ping、session_open、submit、异步结果、put_file、get_file 字节一致、get_file 缺失文件报错、断开）。自测内部会临时启动 zIPC、ZNetV2 与 LingoFuse 服务并使用本机端口，不访问外部网络。若某一项失败，退出码非零。
