@@ -2327,7 +2327,9 @@ end;
 initialization
 
 {$IFDEF UNIX}{$IFNDEF ANDROID}{$IFNDEF IOS}
-  FpSignal(SIGPIPE, signalhandler_t(SIG_IGN));
+  // `signalhandler` is the portable RTL type (Linux aliases signalhandler_t,
+  // Darwin only declares signalhandler).
+  FpSignal(SIGPIPE, signalhandler(SIG_IGN));
 {$ENDIF}{$ENDIF}{$ENDIF}
 
 

@@ -842,7 +842,11 @@ begin
     begin
       if Arg = '' then
         Arg := HomeDir;
-      if (Length(Arg) >= 2) and (Arg[1] = '"') and (Arg[Length(Arg)] = '"') then
+      // Strip matching double or single quotes so `cd "dir"` (Windows style)
+      // and `cd 'dir'` (POSIX style) both resolve the real directory.
+      if (Length(Arg) >= 2) and
+        (((Arg[1] = '"') and (Arg[Length(Arg)] = '"')) or
+         ((Arg[1] = '''') and (Arg[Length(Arg)] = ''''))) then
         Arg := Copy(Arg, 2, Length(Arg) - 2);
       P := 0;
       Val := ResolvePath(Arg);

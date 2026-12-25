@@ -603,7 +603,12 @@ begin
   begin
     // Second attempt: load from the same directory as the executable.
 {$IFDEF FPC}
-    P := umlCombineFileName(umlGetFilePath(GetModuleName(0)), GetDefaultLibraryName).BuildAnsiChar;
+    // On FPC/Linux GetModuleName(0) returns an empty string, so fall back to
+    // the running executable path before giving up.
+    if GetModuleName(0) <> '' then
+      P := umlCombineFileName(umlGetFilePath(GetModuleName(0)), GetDefaultLibraryName).BuildAnsiChar
+    else
+      P := umlCombineFileName(ExtractFilePath(ExpandFileName(ParamStr(0))), GetDefaultLibraryName).BuildAnsiChar;
     LibHandle := LoadLibrary(P);
     U_String.FreeAnsiChar(P);
 {$ELSE FPC}
