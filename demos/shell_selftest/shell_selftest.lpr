@@ -5,6 +5,7 @@ program shell_selftest;
 //   B. transport-agnostic service protocol
 //   C. zIPC shared-memory transport (asynchronous submit + poll)
 //   D. ZNetV2 network proxy transport (with token authentication)
+//   E. LingoFuse TCP transport (one API per op + binary artifact transfer)
 
 {$IFDEF FPC}
 {$mode delphi}{$H+}
@@ -13,7 +14,8 @@ program shell_selftest;
 uses
   {$IFDEF UNIX}{$IFDEF FPC}cthreads,{$ENDIF}{$ENDIF}
   SysUtils, Classes, Z.Core, Z.PascalStrings, Z.Status,
-  Z.Shell.Session, Z.Shell.Protocol, Z.Shell.Service, Z.Shell.IPC, Z.Shell.Net;
+  Z.Shell.Session, Z.Shell.Protocol, Z.Shell.Service, Z.Shell.IPC, Z.Shell.Net,
+  Z.Shell.LingoFuse;
 
 var
   PassCount: Integer = 0;
@@ -101,6 +103,32 @@ begin
 end;
 
 function RemoteWaitNet(Client: TShellNetClient; const SessionID, JobID: string;
+  TimeoutMS: Cardinal; out Resp: TShellResponse): Boolean;
+var
+  Req: TShellRequest;
+  Deadline: TTimeTick;
+begin
+  Result := False;
+  Deadline := GetTimeTick + TimeoutMS;
+  while GetTimeTick < Deadline do
+    begin
+      Req := NewShellRequest(C_ZSHELL_OP_RESULT);
+      Req.SessionID := SessionID;
+      Req.JobID := JobID;
+      Req.WaitMS := 0;
+      Resp := Client.Call(Req, 10000);
+      if not Resp.Ok then
+        Exit;
+      if Resp.State <> 'running' then
+        begin
+          Result := True;
+          Exit;
+        end;
+      Sleep(20);
+    end;
+end;
+
+function RemoteWaitLF(Client: TShellLFClient; const SessionID, JobID: string;
   TimeoutMS: Cardinal; out Resp: TShellResponse): Boolean;
 var
   Req: TShellRequest;
@@ -438,12 +466,84 @@ begin
   end;
 end;
 
+procedure TestLingoFuse;
+var
+  Port: Integer;
+  Addr, Info, JobID, Err, DirPath: string;
+  Service: TShellService;
+  Srv: TShellLFServer;
+  Client: TShellLFClient;
+  Req: TShellRequest;
+  Resp: TShellResponse;
+  Ok: Boolean;
+  Data, Got: TBytes;
+  I: Integer;
+begin
+  WriteLn('--- E. LingoFuse TCP transport ---');
+  Port := 18800 + (ZShellProcessID mod 500);
+  Addr := '127.0.0.1:' + IntToStr(Port);
+  DirPath := TempDirPath;
+  if not DirectoryExists(DirPath) then
+    CreateDir(DirPath);
+  Service := TShellService.Create('selftest-lf');
+  Srv := TShellLFServer.Create(Service, 'ZShellSelfTest');
+  Client := TShellLFClient.Create('ZShellSelfTest', Addr);
+  try
+    Ok := Srv.Start('0.0.0.0:' + IntToStr(Port), Addr, 'selftest-lf-pass');
+    Check('lf: service start (app + tcp)', Ok, Srv.LastError);
+    if not Ok then
+      Exit;
+
+    Check('lf: client connect to mesh', Client.Connect('', 'selftest-lf-pass', 10000), Client.LastError);
+    Check('lf: ping', Client.Ping(Info), Info);
+    WriteLn('      pong: ' + Info);
+
+    Req := NewShellRequest(C_ZSHELL_OP_SESSION_OPEN);
+    Req.SessionID := 'lf-session';
+    Req.Cwd := DirPath;
+    Resp := Client.Call(Req);
+    Check('lf: session_open', Resp.Ok and (Resp.SessionID = 'lf-session'), Resp.Error);
+
+    Req := NewShellRequest(C_ZSHELL_OP_SUBMIT);
+    Req.SessionID := 'lf-session';
+    Req.Cmd := 'echo lf-ok';
+    Req.TimeoutMS := 10000;
+    Resp := Client.Call(Req);
+    JobID := Resp.JobID;
+    Check('lf: submit', Resp.Ok and (JobID <> ''), Resp.Error);
+    Ok := RemoteWaitLF(Client, 'lf-session', JobID, 8000, Resp);
+    Check('lf: async result', Ok and Resp.Ok and (Pos('lf-ok', Resp.StdOut) > 0),
+      'state=' + Resp.State + ' out=' + Resp.StdOut + ' err=' + Resp.Error);
+
+    // Binary artifact round trip: every byte value incl. NUL must survive.
+    SetLength(Data, 256);
+    for I := 0 to 255 do
+      Data[I] := Byte(I);
+    Ok := Client.PutFile('lf_artifact.bin', Data, Err, 'lf-session');
+    Check('lf: put_file upload', Ok, Err);
+    Ok := Client.GetFile('lf_artifact.bin', Got, Err, 'lf-session');
+    Check('lf: get_file returns exact bytes',
+      Ok and (Length(Got) = 256) and (Got[0] = 0) and (Got[255] = 255), Err);
+
+    Ok := Client.GetFile('lf_no_such_file_zzz.bin', Got, Err, 'lf-session');
+    Check('lf: get_file missing reports error', (not Ok) and (Pos('not found', Err) > 0), Err);
+
+    Client.Disconnect;
+    Check('lf: client disconnected cleanly', not Client.Connected, '');
+  finally
+    Client.Free;
+    Srv.Free;
+    Service.Free;
+  end;
+end;
+
 begin
   WriteLn('zShell self test, pid=' + IntToStr(ZShellProcessID) + ' platform=' + {$IFDEF MSWINDOWS}'windows'{$ELSE}'unix'{$ENDIF});
   TestLocalSession;
   TestService;
   TestIPC;
   TestNet;
+  TestLingoFuse;
   WriteLn('');
   WriteLn('RESULT  pass=' + IntToStr(PassCount) + ' fail=' + IntToStr(FailCount));
   if FailCount > 0 then

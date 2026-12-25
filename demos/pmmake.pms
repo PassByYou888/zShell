@@ -24,7 +24,11 @@ discover '.' begin
   missing  = generate;
   existing = correct;
   kind     = auto;
-  unitpath = '.', '..\source', '..\dep';
+  # '..\dep\lingofuse' holds the vendored LingoFuse Pascal transport units.
+  # 'kind = auto' turns a demo folder with an .lfm beside its .lpr into an
+  # LCL GUI project (lf_remote_studio); the rest stay console programs.
+  unitpath = '.', '..\source', '..\dep', '..\dep\lingofuse',
+             '..\dep\zNetV2\source', '..\dep\zNetV2\source\sec', '..\dep\zIPC\source';
   output   = 'Binary';
   intdir   = '..\Temp\dcu\${project}';
 end

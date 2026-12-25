@@ -20,7 +20,7 @@
                     </Target>
                     <SearchPaths>
                         <IncludeFiles Value="$(ProjOutDir)"/>
-                        <OtherUnitFiles Value="..;..\..\source;..\..\dep"/>
+                        <OtherUnitFiles Value="..;..\..\source;..\..\dep;..\..\dep\lingofuse;..\..\dep\zNetV2\source;..\..\dep\zNetV2\source\sec;..\..\dep\zIPC\source"/>
                         <UnitOutputDirectory Value="..\Temp\dcu\shell_cli"/>
                     </SearchPaths>
                     <CodeGeneration>
@@ -50,7 +50,7 @@
                     </Target>
                     <SearchPaths>
                         <IncludeFiles Value="$(ProjOutDir)"/>
-                        <OtherUnitFiles Value="..;..\..\source;..\..\dep"/>
+                        <OtherUnitFiles Value="..;..\..\source;..\..\dep;..\..\dep\lingofuse;..\..\dep\zNetV2\source;..\..\dep\zNetV2\source\sec;..\..\dep\zIPC\source"/>
                         <UnitOutputDirectory Value="..\Temp\dcu\shell_cli"/>
                     </SearchPaths>
                     <CodeGeneration>
@@ -90,7 +90,7 @@
         </Target>
         <SearchPaths>
             <IncludeFiles Value="$(ProjOutDir)"/>
-            <OtherUnitFiles Value="..;..\..\source;..\..\dep"/>
+            <OtherUnitFiles Value="..;..\..\source;..\..\dep;..\..\dep\lingofuse;..\..\dep\zNetV2\source;..\..\dep\zNetV2\source\sec;..\..\dep\zIPC\source"/>
             <UnitOutputDirectory Value="..\Temp\dcu\shell_cli"/>
         </SearchPaths>
         <CodeGeneration>
