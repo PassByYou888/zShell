@@ -709,7 +709,7 @@ begin
   {$ENDIF}
   if not IsPathDelimiter(S, 1) then
     begin
-      // Windows drive-relative or absolute path (C:\... or C:/...).
+      // Windows drive-relative or drive-qualified absolute path.
       if not ((Length(S) >= 2) and (S[2] = ':')) then
         S := IncludeTrailingPathDelimiter(GetWorkDir) + S;
     end;
