@@ -1,5 +1,9 @@
 # zShell
 
+> **Z-series open-source navigation**: this project is part of the Z-series open-source ecosystem. Project entry [zpascal.net/capabilities.html?cat=systems](https://zpascal.net/capabilities.html?cat=systems) · Capability and download overview [zpascal.net](https://zpascal.net/) · Desktop workbench [Z-Studio](https://zpascal.net/zstudio.html) · GitHub [@PassByYou888](https://github.com/PassByYou888) · Feedback [Issues](https://github.com/PassByYou888/zShell/issues)
+
+> Chinese version: [README.md](README.md) | English version: [README_en.md](README_en.md)
+
 > **Development philosophy: human-centered, AI-assisted.** All of Lao Zhang's projects follow this principle: without AI, people can still competently take over and continue the existing development. For example, you can take a repository's code and carry on development completely independently of AI, relying on the source code, documentation and standard engineering workflows; AI is a force that accelerates development, not a barrier to taking over a project.
 
 **zShell is a cross-platform shell execution library for AI agents and multi-process programs, written in Pascal (Delphi and Free Pascal).** It wraps "run a command locally or remotely" into reusable sessions and jobs. It can be embedded in-process as a local command runner, or expose shell capability to other processes, tools and agents on the same machine through **zIPC** (shared-memory RPC) or across the network through **ZNetV2** (TCP proxy).
