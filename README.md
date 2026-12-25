@@ -27,7 +27,7 @@ zShell 把这些事情统一到同一套模型里：
 - **有状态会话 `TShellSession`**：每个会话维护独立的工作目录、环境变量表、命令历史和作业表，支持 `cd`、`set/export`、`unset`、`env`、`echo`、`help`、`history`、`jobs`、`kill` 等内置命令。
 - **同步执行与异步作业**：同步执行支持毫秒级超时；异步作业立即返回 `job_id`，客户端轮询状态与结果，支持写入标准输入、关闭标准输入、强制终止。
 - **一套服务层，多种接入方式**：`TShellService` 统一处理请求；上面可以套本地直接调用、zIPC 同机 RPC、ZNetV2 远程网络代理、LingoFuse TCP 网格，协议与行为一致。
-- **LingoFuse 远程执行与产物回传**：`TShellLFServer` / `TShellLFClient` 把 zShell 的 12 个操作注册成 LingoFuse 同名 API，新增 `get_file` / `put_file`（≤ 64 MiB，二进制安全）在「智能体机（无 GPU）」与「GPU 执行节点」之间搬运命令与图片等产物。
+- **LingoFuse 远程执行与双向文件收发**：`TShellLFServer` / `TShellLFClient` 把 zShell 的 12 个操作注册成 LingoFuse 同名 API，新增 `get_file` / `put_file`（≤ 64 MiB，二进制安全）在「智能体机（无 GPU）」与「GPU 执行节点」之间搬运命令与图片等产物；客户端 `--send` / `--recv` 可直接推拉文件，另可用 `--local-app ZShellPeer` 发布反向文件端点，服务端控制台 `send` / `recv` 也能主动向客户端发文件、从客户端取文件（`TShellLFServer.SendFileToPeer` / `ReceiveFileFromPeer`），两端都能收发。
 - **面向智能体的工具门面 `TShellAgentTool`**：直接输出可供大模型 function calling 使用的工具描述 JSON，并把每个操作结果序列化为 JSON。
 - **跨平台设计**：Windows 使用 `cmd.exe` 执行，Unix 使用 `/bin/sh`；源码同时按 Delphi 与 FPC 两种编译器编写。2026-12-26 跨平台实测：Windows x64、Linux x86_64 为原生运行级（FPC 3.2.2，9 个控制台示例 + 自测 43 项通过）；Linux ARM64 为交叉编译 + QEMU 用户态仿真运行级（FPC 3.3.1）；macOS x86_64 / arm64（Apple Silicon）与 FreeBSD x64 为交叉编译链接级（FPC 3.3.1，未上真机）。详见 [docs/cross-platform-testing.md](docs/cross-platform-testing.md) 与 [PLATFORM_COMPATIBILITY.md](PLATFORM_COMPATIBILITY.md)。
 
@@ -226,7 +226,30 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1
 .\bin\lf_shell_client.exe --endpoint 192.168.1.20:19890 --password lf-pass-1 --cmd "powershell -NoProfile -ExecutionPolicy Bypass -File make_demo_png.ps1 -Out render_out.png" --fetch render_out.png .\render_out.png
 ```
 
-第一条打印 `[ping] zShell service "ZShell" pid=... sessions=... requests=...`；第二条在 GPU 节点执行出图脚本，打印 `[cmd] state=done exit=0 duration=...ms` 与脚本回显，再经 `get_file` 把 `render_out.png` 原样拉回本机（`[fetch] render_out.png -> .\render_out.png (N bytes)`）。同一功能也有图形界面演示：
+第一条打印 `[ping] zShell service "ZShell" pid=... sessions=... requests=...`；第二条在 GPU 节点执行出图脚本，打印 `[cmd] state=done exit=0 duration=...ms` 与脚本回显，再经 `get_file` 把 `render_out.png` 原样拉回本机（`[fetch] render_out.png -> .\render_out.png (N bytes)`）。
+
+#### 两端都能收发文件
+
+一条 LingoFuse TCP 连接上同时存在两个 zShell 应用：服务端 `ZShell`（12 个 API）与客户端反向应用 `ZShellPeer`（`ping`、`get_file`、`put_file`）。A、B 两端都能主动发文件和收文件：
+
+![zShell 双向文件通道：客户端 --send/--recv 与服务端控制台 send/recv 四条路径](docs/diagrams/lf-file-exchange.png)
+
+- **A 机 → B 机（客户端推送）**：`lf_shell_client --endpoint ... --send input.png [remote_name]`，经 `put_file` 写入 B 的 `--cwd`；省略远端名时使用本地文件名。
+- **B 机 → A 机（客户端拉取）**：`lf_shell_client --endpoint ... --recv out.png [local.png]`，经 `get_file` 从 B 的 `--cwd` 取回；省略本地名时使用远端文件名。
+- **B 机 ↔ A 机（服务端主动）**：A 机用 `--local-app ZShellPeer` 发布反向文件端点并保持连接，B 机服务端控制台用 `send` / `recv` 推拉文件：
+
+```powershell
+# A 机：发布反向文件端点并保持连接 60 秒，期间可被 B 机推入/取走 .\agent 目录里的文件
+.\bin\lf_shell_client.exe --endpoint 192.168.1.20:19890 --password lf-pass-1 --local-app ZShellPeer --local-dir .\agent --hold-ms 60000
+
+# B 机（lf_shell_server 控制台，标准输入）：把 GPU 产物推给 A 机，或从 A 机拉输入文件
+send render_out.png render_from_gpu.png
+recv agent_input.bin got_from_agent.bin
+```
+
+`--upload` / `--fetch` 继续保留为 `--send` / `--recv` 的旧别名，单文件上限均为 64 MiB（二进制安全）。双进程回环实测脚本为 `scripts/test-lf-file-exchange.ps1`：4 条路径逐文件 SHA-256 一致，13 项断言全部通过。
+
+同一功能也有图形界面演示：
 
 ```powershell
 .\bin\lf_remote_studio.exe      # ① 启动本机节点 → ② 连接远程节点 → ③ 选示例并远程执行 → ④ 取回并预览
@@ -244,8 +267,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1
 - `demos/ipc_shell_client`：zIPC 客户端，支持 ping、单条命令、指定会话与交互模式。
 - `demos/net_shell_server`：ZNetV2 远程 Shell 代理服务端，支持监听地址、端口、token 鉴权、起始目录、运行时长。
 - `demos/net_shell_client`：ZNetV2 远程客户端，支持 ping、单条命令、指定会话、token、交互模式。
-- `demos/lf_shell_server`：LingoFuse TCP 网格远程执行节点（GPU 机角色），把 12 个 zShell 操作注册为同名 API，支持应用名、监听/通告地址、接入密码、工作目录、运行时长。
-- `demos/lf_shell_client`：LingoFuse 远程调用端（智能体机角色），支持 `--ping`、`--cmd`、`--fetch`、`--upload`，按命令行顺序执行。
+- `demos/lf_shell_server`：LingoFuse TCP 网格远程执行节点（GPU 机角色），把 12 个 zShell 操作注册为同名 API，支持应用名、监听/通告地址、接入密码、工作目录、运行时长、对端应用名与等待时长，并在标准输入控制台提供 `send` / `recv` / `peers` 双向文件收发命令。
+- `demos/lf_shell_client`：LingoFuse 远程调用端（智能体机角色），支持 `--ping`、`--cmd`、`--send`、`--recv`（`--upload` / `--fetch` 兼容别名）及 `--local-app` / `--local-dir` / `--hold-ms` 反向文件端点，按命令行顺序执行。
 - `demos/lf_remote_studio`：LCL 图形界面「远程执行工作室」，四区卡片完成启动节点 → 连接 → 远程执行 → 取回并预览，浅/深双主题，支持 `--smoke` 自检与 `--auto --shot` 截图。
 - `demos/shell_selftest`：43 项端到端自测，覆盖五大层并打印逐项 PASS/FAIL 与汇总。
 
@@ -272,6 +295,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1
 - zIPC 跨进程实测：`ipc_shell_server` + `ipc_shell_client` 的 ping、执行命令、同会话环境变量保留、退出码 0 均通过。
 - ZNetV2 跨进程实测：`net_shell_server` + `net_shell_client` 的 ping、执行命令、同会话环境变量保留、错误 token 被拒绝均通过；服务端仅有 `[ready]` 就绪行。
 - LingoFuse 跨进程实测（2026-12-26）：`lf_shell_server` 与 `lf_shell_client` 两个独立进程经 TCP 网格完成 ping、远程执行与产物取回；错误密码连接失败并报 `LF_PrepareDone failed`。
+- LingoFuse 双向文件收发实测（2026-12-26）：`scripts/test-lf-file-exchange.ps1` 启动 `lf_shell_server` 与 `lf_shell_client` 两个真实进程，覆盖客户端 `--send` / `--recv` 与服务端控制台 `send` / `recv` 共 4 条路径（含 `--local-app ZShellPeer` 反向端点），逐文件 SHA-256 一致，13 项断言全部通过（`RESULT  lf file exchange: PASS`）；改动后 `shell_selftest` 回归仍为 `pass=43 fail=0`。
 - `lf_remote_studio.exe --smoke` 输出 `RESULT pass=10 fail=0 ok=true`（服务启动、连接、ping、session_open、submit + 异步结果、put_file、get_file 字节一致、缺失文件报错、远程出图脚本、预览解码），浅/深双主题实机截图见 `docs/screenshots/`。
 - `agent_tool_demo` 退出码 0，完整输出工具 Schema 与 49 行工具交互记录。
 - 自包含洁净克隆复验（2026-12-26）：从 Gitee 匿名 `git clone --depth 1`（666 个文件）到全新目录，直接运行 `build.ps1` 编译全部 10 个示例通过（191 s），`shell_selftest.exe` 输出 `pass=43 fail=0`，`lf_remote_studio.exe --smoke` 输出 `pass=10 fail=0 ok=true`，`scripts/verify-selfcontained.ps1` 输出 `SELF-CONTAINED: PASS (0 problems)`；`fpc -vt` 编译日志显示除 FPC 安装配置外只打开克隆目录内的文件。

@@ -170,3 +170,17 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -OutDir <fresh-output-dir>
 - `dep/zNetV2/source/Z.ShellRunner.pas`：初始化段 `signalhandler_t` 仅 Linux RTL 声明，Darwin 只有 `signalhandler`，改为可移植的 `signalhandler(SIG_IGN)`。
 - Windows 回归：改动后 `build.ps1` 全量编译 10 个可执行文件成功，`shell_selftest.exe` 输出 `RESULT  pass=43 fail=0`。
 - 仍未验证：物理 ARM64 硬件、macOS 真机（Intel 与 Apple Silicon）、FreeBSD 真机、Linux/macOS 的 LCL GUI、两台物理机的真实跨机 LingoFuse 链路、Delphi。
+
+## 2026-12-26 增补：两端双向文件收发（LingoFuse 反向应用）
+
+目标：A 机（智能体机）与 B 机（GPU 执行机）都能简单地收发文件。客户端用 `EnableLocalApp('ZShellPeer', LocalDir)` 在同一条 TCP 连接上发布只含 `ping` / `get_file` / `put_file` 的反向文件应用；服务端用 attached 客户端调用它（`SendFileToPeer` / `ReceiveFileFromPeer` / `PeerAvailable`）。验证环境同上：Windows x64，FPC 3.2.2（控制台）+ Lazarus `lazbuild`（GUI）。
+
+- 全量回归：`build.ps1 -OutDir <输出目录>` 10 个可执行文件全部构建成功；`shell_selftest.exe` 输出 `RESULT  pass=43 fail=0`；`lf_remote_studio.exe --smoke` 输出 `RESULT  pass=10 fail=0 ok=true`。
+- 自包含：`scripts/verify-selfcontained.ps1` 输出 `required files : 25`、`pmmake paths : 7`、`lpi files/paths: 10 / 90`、`include checks : 555`、`text files scan: 55`、`RESULT  SELF-CONTAINED: PASS (0 problems)`。
+- 双向文件收发端到端：`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-lf-file-exchange.ps1 -OutDir <输出目录>` 拉起真实双进程（`lf_shell_server.exe` + `lf_shell_client.exe`），用随机二进制（含 0..255 全值字节）覆盖四条路径并做 SHA-256 比对，13 项断言全部 PASS，输出 `RESULT  lf file exchange: PASS`；连续 5 次运行 5/5 通过。脚本先等客户端打印 `[hold] serving local app` 再向服务端控制台写入 `send/recv/peers/help/quit`，避免同一连接上两端同时发起 `LF_Call`（实测重叠时会偶发空响应）；同时验证服务端能容忍 stdin 首行带 UTF-8 BOM 并正确剥离：
+  - 客户端 `[local-app] name="ZShellPeer" active=True dir="...\agent"` 发布反向应用；服务端 `[peers] peer-app="ZShellPeer" available=True`。
+  - 客户端 `--send <本地>`（单操作数，默认远程名）→ 上传到服务端 `--cwd`，SHA-256 一致；客户端 `--recv <远程> <本地>` → 取回并 SHA-256 一致。
+  - 服务端控制台 `send gpu_result.bin agent_received.bin` → 经 `ZShellPeer.put_file` 推到客户端 `--local-dir`，SHA-256 一致；服务端控制台 `recv agent_input.bin agent_pulled.bin` → 经 `ZShellPeer.get_file` 从客户端拉回，SHA-256 一致。
+  - 客户端 `--hold-ms` 保持连接并处理反向调用，结束打印 `[hold] done local_calls=...`；服务端 `quit` 后打印 `[stopped] lf_calls=... requests=... sessions=...`，两端退出码均为 0。
+- 图示：`docs/diagrams/lf-file-exchange.png`（1600×1000，System.Drawing 矢量绘制，非 AI 生成），展示 A 机 / LingoFuse 网格 / B 机三卡片、四条路径与 13/13 证据条。
+- 本轮未验证：反向应用在 Linux / ARM64 / macOS / FreeBSD 下的实际运行、两台物理机经局域网的跨机双向文件收发、接近 64 MiB 上限的大文件。

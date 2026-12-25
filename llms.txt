@@ -3,7 +3,7 @@ zShell — LLM repository guide
 
 Summary
 -------
-zShell is a cross-platform shell execution library for AI agents and multi-process programs, written in Pascal (Delphi and Free Pascal). It provides stateful shell sessions, synchronous execution with timeout, asynchronous background jobs with stdin/kill control, an agent-facing JSON tool facade, and four access paths: embedded local execution, same-machine zIPC shared-memory RPC, ZNetV2 TCP remote proxy, and a LingoFuse TCP mesh transport for remote execution with binary artifact transfer (an agent machine without GPU calls a GPU machine that runs zShell, then pulls generated images back via get_file).
+zShell is a cross-platform shell execution library for AI agents and multi-process programs, written in Pascal (Delphi and Free Pascal). It provides stateful shell sessions, synchronous execution with timeout, asynchronous background jobs with stdin/kill control, an agent-facing JSON tool facade, and four access paths: embedded local execution, same-machine zIPC shared-memory RPC, ZNetV2 TCP remote proxy, and a LingoFuse TCP mesh transport for remote execution with bidirectional binary file transfer (an agent machine without GPU calls a GPU machine that runs zShell, pulls generated images via get_file, and can also push files; the client publishes a reverse file app ZShellPeer so the server can push/pull files too).
 
 Key facts
 ---------
@@ -13,7 +13,9 @@ Key facts
 - Vendored dependencies: dep/zNetV2, dep/zIPC and dep/lingofuse (LingoFuse TCP mesh), all MIT, Copyright (c) 2026 LaoZhang; see THIRD_PARTY_NOTICES.md and LICENSES/. The repository is self-contained: every dependency, search path and {$I} include lives in-tree (no external Z library source tree is referenced); a fresh clone builds directly with build.ps1.
 - Default zIPC queue: zshell; default handler: zshell/request.
 - Default ZNetV2 command: zshell/request; default port: 9840; optional token auth on server.
-- Default LingoFuse app: ZShell; default TCP listen: 0.0.0.0:9898; optional password; 12 APIs named after the 12 operations; max file payload 64 MiB.`n- Self test: 43 checks, expected RESULT pass=43 fail=0 (33 prior + 10 LingoFuse transport checks).`n- GUI demo lf_remote_studio (LCL, 1240x880, light/dark themes): 10 smoke checks, screenshots in docs/screenshots/.
+- Default LingoFuse app: ZShell; default TCP listen: 0.0.0.0:9898; optional password; 12 APIs named after the 12 operations; reverse client file app default name ZShellPeer (ping/get_file/put_file); max file payload 64 MiB.
+- Self test: 43 checks, expected RESULT pass=43 fail=0 (33 prior + 10 LingoFuse transport checks); bidirectional file exchange: scripts/test-lf-file-exchange.ps1 (13 assertions, expected RESULT  lf file exchange: PASS).
+- GUI demo lf_remote_studio (LCL, 1240x880, light/dark themes): 10 smoke checks, screenshots in docs/screenshots/.
 - Repository root contains source/, demos/, dep/, docs/, scripts/, build.ps1, build.cmd, LICENSE, THIRD_PARTY_NOTICES.md, LICENSES/, README.md, README_en.md, llms.txt.
 
 Capabilities
@@ -25,7 +27,8 @@ Capabilities
 - Thread-safe output collection per job; jobs run on dedicated worker threads.
 - Transport-agnostic DFE request/response protocol with operations: ping, session_open, submit, status, result, kill, stdin, stdin_close, jobs, close_session, get_file, put_file. Payload field (TBytes) carries binary file content up to 64 MiB.
 - zIPC server/client wrapper; zIPC callback thread never blocks on long jobs.
-- ZNetV2 remote server/client wrapper with token auth and QuietMode enabled.`n- LingoFuse TCP mesh transport (Z.Shell.LingoFuse.pas): TShellLFServer registers 12 cdecl callbacks (one API per operation), TShellLFClient.Call/Ping/GetFile/PutFile; same-process mesh reuse via ShellLFMeshPrepared; server forces WaitMS=0 on result so mesh worker threads are never blocked.
+- ZNetV2 remote server/client wrapper with token auth and QuietMode enabled.`n- LingoFuse TCP mesh transport (Z.Shell.LingoFuse.pas): TShellLFServer registers 12 cdecl callbacks (one API per operation), plus PeerAvailable/SendFileToPeer/ReceiveFileFromPeer for server-initiated file push/pull; TShellLFClient.Call/Ping/GetFile/PutFile/EnableLocalApp (reverse app ping/get_file/put_file served from LocalDir); same-process mesh reuse via ShellLFMeshPrepared; server forces WaitMS=0 on result so mesh worker threads are never blocked.
+- Bidirectional file exchange over one connection: client --send/--recv (ZShell.put_file/get_file) and server console send/recv (ZShellPeer.put_file/get_file via the client reverse app); client --local-app/--local-dir/--hold-ms; server --peer-app/--peer-wait-ms.
 - Agent tool facade TShellAgentTool: DescribeTools returns JSON schema; every tool returns JSON.
 
 Quick start
@@ -39,6 +42,7 @@ Quick start
 5. Agent demo: .\bin\agent_tool_demo.exe
 6. zIPC: start ipc_shell_server.exe --queue zshell_demo --run-ms 20000, then ipc_shell_client.exe --queue zshell_demo --session s1 --exec "echo hello-ipc".
 7. ZNetV2: start net_shell_server.exe --host 127.0.0.1 --port 19941 --token t0ken --run-ms 15000, then net_shell_client.exe --host 127.0.0.1 --port 19941 --token t0ken --ping.`n8. LingoFuse remote execution: start lf_shell_server.exe --listen 0.0.0.0:19890 --advert <gpu-host>:19890 --password lf-pass-1 --cwd <workdir> --run-ms 60000, then lf_shell_client.exe --endpoint <gpu-host>:19890 --password lf-pass-1 --ping --cmd "powershell -NoProfile -ExecutionPolicy Bypass -File make_demo_png.ps1 -Out render_out.png" --fetch render_out.png .\render_out.png`n9. GUI demo: lf_remote_studio.exe (start local node -> connect -> pick preset -> run -> fetch and preview); --smoke runs 10 built-in checks; --auto --preset=2 --theme=light|dark --shot=<png> saves a client-area screenshot.
+10. Bidirectional files: client `lf_shell_client.exe --endpoint <host:19890> --password lf-pass-1 --local-app ZShellPeer --local-dir .\agent --hold-ms 7000 --send .\agent\in.bin` then on the server console `send gpu_result.bin agent_received.bin` / `recv agent_input.bin agent_pulled.bin`; scripted check: powershell -ExecutionPolicy Bypass -File .\scripts\test-lf-file-exchange.ps1 -OutDir <outdir>.
 
 API and unit map
 ----------------
@@ -47,7 +51,7 @@ API and unit map
 - source/Z.Shell.Service.pas: TShellService, thread-safe multi-session router, HandleRequest/HandleDFE/HandleBytes.
 - source/Z.Shell.IPC.pas: TShellIPCServer, TShellIPCClient.
 - source/Z.Shell.Net.pas: TShellNetServer, TShellNetClient.
-- source/Z.Shell.LingoFuse.pas: TShellLFServer, TShellLFClient, ShellLFMeshPrepared, ShellLFDeriveAdvertAddr, C_ZSHELL_MAX_PAYLOAD (64 MiB).`n- source/Z.Shell.Agent.pas: TShellAgentTool with RunCommand, StartJob, GetJob, KillJob, SendStdin, CloseStdin, ChangeDir, ListJobs.`n- dep/lingofuse/: vendored LingoFuse units (Z.LingoFuse_Core.pas, Z.LingoFuse_Export.pas, Z.Net.C4.LingoFuse.pas, Z.LingoFuse_System_ProcessID.inc); only the {$I} include path was repointed to ..\zNetV2\source\Z.Define.inc.
+- source/Z.Shell.LingoFuse.pas: TShellLFServer (Start/Stop/PeerAvailable/SendFileToPeer/ReceiveFileFromPeer), TShellLFClient (Connect/Disconnect/Call/Ping/GetFile/PutFile/EnableLocalApp), ShellLFMeshPrepared, ShellLFDeriveAdvertAddr, C_ZSHELL_MAX_PAYLOAD (64 MiB), C_ZSHELL_LF_PEER_APP_DEFAULT ('ZShellPeer').
 - dep/zNetV2/source/Z.ShellRunner.pas: cross-platform child process runner and pipe capture used by zShell.
 - dep/zNetV2/source/Z.IPC.API.pas and Z.IPC.Helper.pas: zIPC Pascal binding.
 
@@ -61,7 +65,9 @@ Repository index
 - docs/security.md: trust model, token/password limits, network exposure, command execution risks.`n- docs/lingofuse-transport.md: LingoFuse mesh architecture, Mermaid flow and sequence diagrams, 12 API mapping, CLI/GUI usage, deployment, security boundary, troubleshooting.`n- docs/UI_DESIGN.md: lf_remote_studio form/control inventory, font scale, light/dark palette semantics, click paths, automation flags.`n- docs/screenshots/: lf_remote_studio_light.png, lf_remote_studio_dark.png (real 1240x880 client-area captures).
 - docs/dependency-patch-znetv2.md: FPC interface lifetime patch root cause and re-check rules.
 - docs/self-contained-build.md: vendored dependency inventory, relative path sources, build guard, verify script output, clean-clone results, dependency upgrade steps.
-- docs/diagrams/: architecture.png, remote-flow.png, repo-structure.png (vector-drawn by scripts/make_docs_diagrams.ps1, not AI generated).
+- docs/diagrams/: architecture.png, remote-flow.png, repo-structure.png, cross-platform-matrix.png, lf-file-exchange.png (vector-drawn by scripts/make_docs_diagrams.ps1, not AI generated).
+- docs/cross-platform-testing.md: cross-platform test report (Windows/Linux x86_64/Linux ARM64 L1, macOS x86_64+arm64 and FreeBSD x64 L2).
+- scripts/test-lf-file-exchange.ps1: two-process bidirectional file exchange test (4 paths, 13 assertions, SHA-256 comparison).
 - docs/verification.md: verification record and untested platform list.
 - demos/README.md and demos/README_en.md: per-demo parameters and sample runs.
 - THIRD_PARTY_NOTICES.md: third-party attribution, modifications, residual boundaries, maintenance rules.
@@ -78,7 +84,10 @@ Demos
 - demos/ipc_shell_client/ipc_shell_client.lpr: zIPC client.
 - demos/net_shell_server/net_shell_server.lpr: ZNetV2 remote shell server.
 - demos/net_shell_client/net_shell_client.lpr: ZNetV2 remote client.
-- demos/lf_shell_server/lf_shell_server.lpr: LingoFuse TCP mesh zShell server (GPU-node role; --app --listen --advert --password --cwd --run-ms).`n- demos/lf_shell_client/lf_shell_client.lpr: LingoFuse client (agent role; --endpoint --password --ping --cmd --fetch --upload in command-line order).`n- demos/lf_remote_studio/: LCL GUI remote studio (lf_remote_studio.lpr, lfstudio.main.lfm/.pas, lfstudio.theme.pas, scripts/make_demo_png.ps1).`n- demos/shell_selftest/shell_selftest.lpr: 43-item end-to-end self test (groups A-E).
+- demos/lf_shell_server/lf_shell_server.lpr: LingoFuse TCP mesh zShell server (GPU-node role; --app --listen --advert --password --cwd --peer-app --peer-wait-ms --run-ms; stdin console: send/recv/peers/help/quit).
+- demos/lf_shell_client/lf_shell_client.lpr: LingoFuse client (agent role; --endpoint --password --ping --cmd --send --recv --upload --fetch --local-app --local-dir --hold-ms in command-line order).
+- demos/lf_remote_studio/: LCL GUI remote studio (lf_remote_studio.lpr, lfstudio.main.lfm/.pas, lfstudio.theme.pas, scripts/make_demo_png.ps1).
+- demos/shell_selftest/shell_selftest.lpr: 43-item end-to-end self test (groups A-E).
 
 Verification
 ------------
@@ -88,6 +97,11 @@ Verified on 2026-12-21, Windows x64 + FPC 3.2.2:
 - Cross-process zIPC: ping returns pong; exec echo returns hello-ipc; env var persists in same session; exit code 0.
 - Cross-process ZNetV2: ping returns pong; exec echo returns quiet-net; env var persists in same session; wrong token returns [error] unauthorized.
 - agent_tool_demo exits 0 with schema and 49 lines of tool results.`n`nVerified on 2026-12-26, Windows x64 + FPC 3.2.2 + Lazarus lazbuild:`n- build.ps1 builds all 10 executables.`n- shell_selftest.exe reports pass=43 fail=0 (new group E: 10 LingoFuse TCP checks).`n- Cross-process over TCP loopback (lf_shell_server.exe + lf_shell_client.exe on 127.0.0.1:19891): ping, remote command (render_out.png 960x540 108341 bytes), get_file fetch with identical byte count, put_file upload all succeed (exit 0); wrong password fails to connect with "LF_PrepareDone failed"; server prints only [ready] and [stopped] lines.`n- lf_remote_studio.exe --smoke reports RESULT pass=10 fail=0 ok=true; light and dark client-area screenshots taken and visually checked.`n- Self-contained clean-clone check (same date): anonymous git clone --depth 1 from Gitee (666 files) built all 10 demos via build.ps1 in 191 s; shell_selftest pass=43 fail=0; lf_remote_studio --smoke pass=10 fail=0 ok=true; verify-selfcontained.ps1 PASS (0 problems); fpc -vt compile log only opened files inside the clone plus FPC install config.`n- Real two-physical-machine LAN link not yet tested.
+
+Bidirectional file exchange added on 2026-12-26 (LingoFuse reverse app ZShellPeer):
+- TShellLFClient.EnableLocalApp publishes ping/get_file/put_file into the same mesh; TShellLFServer.SendFileToPeer/ReceiveFileFromPeer call it over an attached client; client --send/--recv and server console send/recv give both ends simple file push/pull.
+- scripts/test-lf-file-exchange.ps1 (real lf_shell_server.exe + lf_shell_client.exe, random binary 0..255 bytes, SHA-256 compare) passes all four paths: 13/13 assertions, RESULT  lf file exchange: PASS.
+- docs/diagrams/lf-file-exchange.png (1600x1000, vector-drawn) shows the two machines, the mesh, the four paths and the 13/13 evidence bar.
 
 Cross-platform verification on 2026-12-26 (baseline commit 44ed02c; full report in docs/cross-platform-testing.md):
 - Linux x86_64 native, FPC 3.2.2 (L1): 9 console demos build; shell_selftest pass=43 fail=0; shell_cli ok; agent_tool_demo exit 0 (49 lines); zIPC and ZNetV2 cross-process ok (wrong token rejected); LingoFuse TCP loopback ping/cmd/fetch/upload ok with identical SHA-256 on both sides and wrong password rejected (exit 1).

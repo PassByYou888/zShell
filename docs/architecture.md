@@ -11,7 +11,7 @@ zShell 的目标不是再写一个终端模拟器，而是提供一层可被程�
 1. **执行层 `Z.Shell.Session.pas`**：负责单个会话的完整生命周期。它包装 ZNetV2 依赖里的 `Z.ShellRunner` 来启动真实子进程并收集标准输出与标准错误，同时自己实现会话级状态：工作目录、环境变量、历史、内置命令、作业表。
 2. **协议层 `Z.Shell.Protocol.pas`**：定义 `TShellRequest` 与 `TShellResponse` 两个记录，封装为 DFE 文档或字节数组。所有传输都只搬运这两种帧，不直接触碰会话对象。
 3. **服务层 `Z.Shell.Service.pas`**：`TShellService` 持有多个 `TShellSession`，用锁保护会话表；收到请求后按 `Op` 分发到打开会话、提交、状态、结果、杀作业、写 stdin、列作业、关闭会话等处理分支。
-4. **传输适配层**：`Z.Shell.IPC.pas` 把请求/响应映射到 zIPC 的队列回调；`Z.Shell.Net.pas` 把请求/响应映射到 ZNetV2 的物理服务与客户端，服务端可配置 token 并在每次处理前校验 `Auth` 字段；`Z.Shell.LingoFuse.pas` 把 12 个操作映射为 LingoFuse TCP 网格上的 12 个同名 API（每操作一个 `cdecl` 回调），并新增 `get_file` / `put_file` 以 `Payload` 字节通道回传或上传文件（≤ 64 MiB），供「智能体机（无 GPU）远程调用 GPU 节点执行并取回产物」使用。LingoFuse 每进程只准备一次网格，同进程内的服务端与客户端通过 `ShellLFMeshPrepared` 复用；服务端对 `result` 强制 `WaitMS = 0`，避免占用有限的网格工作线程。
+4. **传输适配层**：`Z.Shell.IPC.pas` 把请求/响应映射到 zIPC 的队列回调；`Z.Shell.Net.pas` 把请求/响应映射到 ZNetV2 的物理服务与客户端，服务端可配置 token 并在每次处理前校验 `Auth` 字段；`Z.Shell.LingoFuse.pas` 把 12 个操作映射为 LingoFuse TCP 网格上的 12 个同名 API（每操作一个 `cdecl` 回调），并新增 `get_file` / `put_file` 以 `Payload` 字节通道回传或上传文件（≤ 64 MiB），供「智能体机（无 GPU）远程调用 GPU 节点执行并取回产物」使用。为了两端都能简单收发文件，客户端可用 `EnableLocalApp('ZShellPeer', LocalDir)` 在同一网格里再发布一个只含 `ping` / `get_file` / `put_file` 的反向文件应用（本地 `TShellService` 处理），服务端用 attached 客户端通过 `SendFileToPeer` / `ReceiveFileFromPeer` 主动推送或拉取，四条路径见 [lingofuse-transport.md](lingofuse-transport.md) 5.1 节。LingoFuse 每进程只准备一次网格，同进程内的服务端与客户端通过 `ShellLFMeshPrepared` 复用；服务端对 `result` 强制 `WaitMS = 0`，避免占用有限的网格工作线程。
 5. **智能体门面 `Z.Shell.Agent.pas`**：`TShellAgentTool` 直接持有一个本地 `TShellSession`，向上提供工具 Schema 与 JSON 结果，屏蔽底层记录和错误码细节。
 
 ## 会话模型
@@ -64,4 +64,4 @@ zShell 的目标不是再写一个终端模拟器，而是提供一层可被程�
 
 ## 跨平台约定
 
-源码通过条件编译区分 Windows 与 Unix：Windows 分支使用 `Windows` / `Winapi.Windows` 单元，Unix 分支使用 `BaseUnix`。zShell 自身不直接调用平台 API 启动进程，而是复用 `dep/zNetV2/source/Z.ShellRunner.pas` 的跨平台实现。当前只有 Windows x64 + FPC 3.2.2 经过完整构建与端到端实测；Unix 与 Delphi 分支保留在源码中，但需要目标平台自行验证。
+源码通过条件编译区分 Windows 与 Unix：Windows 分支使用 `Windows` / `Winapi.Windows` 单元，Unix 分支使用 `BaseUnix`。zShell 自身不直接调用平台 API 启动进程，而是复用 `dep/zNetV2/source/Z.ShellRunner.pas` 的跨平台实现。跨平台实测结果（Windows / Linux x86_64 / Linux ARM64 为 L1，macOS 与 FreeBSD 为 L2）见 [cross-platform-testing.md](cross-platform-testing.md)；Delphi 分支保留在源码中，未实测。

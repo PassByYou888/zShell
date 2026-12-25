@@ -119,10 +119,21 @@ LingoFuse TCP 网格上的 zShell 远程执行节点，典型角色是「有 GPU
 - `--listen <addr:port>`：TCP 监听地址，默认 `0.0.0.0:9898`。
 - `--advert <addr:port>`：向网格通告的地址；跨机部署时填其他机器可访问的本机地址，留空时由监听地址推导（`0.0.0.0` 换为 `127.0.0.1`）。
 - `--password <secret>`：接入密码；设置后客户端必须携带相同值。
-- `--cwd <dir>`：默认会话工作目录，远程命令与 `get_file` 的相对路径都相对它解析。
+- `--cwd <dir>`：默认会话工作目录，远程命令、`get_file` 的相对路径与启动时的进程当前目录都以它为准（控制台命令里的相对路径也相对它解析）。
+- `--peer-app <name>`：客户端反向文件应用名，默认 `ZShellPeer`。
+- `--peer-wait-ms <ms>`：等待客户端反向应用出现/响应的毫秒数，默认 5000。
 - `--run-ms <ms>`：运行时长，到时自动退出并打印 `[stopped] lf_calls=... requests=... sessions=...`；0 表示持续运行。
 
-安全提醒：与 `net_shell_server` 相同，拿到合法连接等价于拿到该账户的 Shell 权限，且 LingoFuse 网格不加密；只用于受信任内网或 SSH 隧道，详见 `docs/security.md` 与 `docs/lingofuse-transport.md`。
+启动后打印 `[ready] ...` 与 `[console] peer-app="ZShellPeer" wait-ms=5000`，随后从标准输入读控制台命令（每行一条）：
+
+- `send <local> [remote]`：把本地文件推给客户端反向应用（`remote` 缺省用本地文件名）。
+- `recv <remote> [local]`：从客户端拉取文件写到本地（`local` 缺省用远程文件名）。
+- `peers`：查看网格中是否存在客户端反向应用。
+- `help`、`quit` / `exit`。
+
+例：`send gpu_result.bin agent_received.bin`、`recv agent_input.bin agent_pulled.bin`。
+
+安全提醒：与 `net_shell_server` 相同，拿到合法连接等价于拿到该账户的 Shell 权限；客户端启用反向应用后网格内成员也可读写其 `--local-dir`，且 LingoFuse 网格不加密；只用于受信任内网或 SSH 隧道，详见 `docs/security.md` 与 `docs/lingofuse-transport.md`。
 
 ## lf_shell_client
 
@@ -130,8 +141,9 @@ LingoFuse zShell 客户端，典型角色是「有智能体、没有 GPU 的调�
 
 ```powershell
 .\bin\lf_shell_client.exe --endpoint 192.168.1.20:9898 --password lf-pass-1 --ping
-.\bin\lf_shell_client.exe --endpoint 192.168.1.20:9898 --password lf-pass-1 --cmd "powershell -NoProfile -ExecutionPolicy Bypass -File make_demo_png.ps1 -Out render_out.png" --fetch render_out.png .\render_out.png
-.\bin\lf_shell_client.exe --endpoint 192.168.1.20:9898 --password lf-pass-1 --upload job.json remote_job.json
+.\bin\lf_shell_client.exe --endpoint 192.168.1.20:9898 --password lf-pass-1 --cmd "powershell -NoProfile -ExecutionPolicy Bypass -File make_demo_png.ps1 -Out render_out.png" --recv render_out.png .\render_out.png
+.\bin\lf_shell_client.exe --endpoint 192.168.1.20:9898 --password lf-pass-1 --send .\job.json job.json
+.\bin\lf_shell_client.exe --endpoint 192.168.1.20:9898 --password lf-pass-1 --local-app ZShellPeer --local-dir .\agent --hold-ms 7000 --recv render_out.png
 ```
 
 - `--app <name>`：目标应用名，默认 `ZShell`。
@@ -141,8 +153,13 @@ LingoFuse zShell 客户端，典型角色是「有智能体、没有 GPU 的调�
 - `--timeout <ms>`：单次调用与命令等待预算，默认 15000。
 - `--ping`：调用 `ping` API 并打印 `[ping] zShell service "..." ...`。
 - `--cmd <command>`：提交命令并轮询 `result`，打印 stdout/stderr 与 `[cmd] state=done exit=0 duration=...ms`。
-- `--fetch <remote> <local>`：经 `get_file` 取回远程文件（≤ 64 MiB，二进制安全）并写到本地，打印 `[fetch] remote -> local (N bytes)`。
-- `--upload <local> <remote>`：经 `put_file` 上传本地文件到远程，打印 `[upload] local -> remote (N bytes)`。
+- `--send <local> [remote]`：经 `put_file` 上传本地文件（≤ 64 MiB，二进制安全），`remote` 缺省为本地文件名，打印 `[send] local -> remote (N bytes)`；旧别名 `--upload <local> <remote>` 仍可用。
+- `--recv <remote> [local]`：经 `get_file` 取回远程文件（≤ 64 MiB，二进制安全），`local` 缺省为远程文件名，打印 `[recv] remote -> local (N bytes)`；旧别名 `--fetch <remote> <local>` 仍可用。
+- `--local-app <name>`：连接前登记客户端反向文件应用（默认名 `ZShellPeer`），服务端才能主动 `send` / `recv`；输出 `[local-app] name="..." active=True dir="..."`。
+- `--local-dir <dir>`：反向应用的文件目录（不存在时自动创建，缺省为当前目录）；服务端按相对路径读写的文件都落在这里。
+- `--hold-ms <ms>`：所有动作完成后保持连接并处理反向调用的毫秒数，结束时打印 `[hold] done local_calls=N`；服务端控制台要主动收发文件时必须加，否则客户端会在服务端调用前退出。
+
+双向文件收发端到端验证脚本：`scripts/test-lf-file-exchange.ps1 -OutDir <输出目录>` 拉起真实双进程，覆盖客户端 `--send` / `--recv` 与服务端控制台 `send` / `recv` 四条路径并做 SHA-256 比对，共 13 项断言，通过输出 `RESULT  lf file exchange: PASS`。
 
 ## lf_remote_studio
 
@@ -168,4 +185,4 @@ LCL 图形界面演示「zShell 远程执行工作室 · LingoFuse TCP」，单�
 & .\bin\shell_selftest.exe
 ```
 
-按 A、B、C、D、E 五组顺序测试并逐项打印 `PASS` 或 `FAIL`，最后输出 `RESULT  pass=43 fail=0`。五组分别是本地会话（15 项）、服务层协议（3 项）、zIPC（8 项）、ZNetV2（7 项）、LingoFuse TCP 传输（10 项：服务启动、客户端连接、ping、session_open、submit、异步结果、put_file、get_file 字节一致、get_file 缺失文件报错、断开）。自测内部会临时启动 zIPC、ZNetV2 与 LingoFuse 服务并使用本机端口，不访问外部网络。若某一项失败，退出码非零。
+按 A、B、C、D、E 五组顺序测试并逐项打印 `PASS` 或 `FAIL`，最后输出 `RESULT  pass=43 fail=0`。五组分别是本地会话（15 项）、服务层协议（3 项）、zIPC（8 项）、ZNetV2（7 项）、LingoFuse TCP 传输（10 项：服务启动、客户端连接、ping、session_open、submit、异步结果、put_file、get_file 字节一致、get_file 缺失文件报错、断开）。自测内部会临时启动 zIPC、ZNetV2 与 LingoFuse 服务并使用本机端口，不访问外部网络。若某一项失败，退出码非零。两端双向文件收发（客户端反向应用 `ZShellPeer`）由双进程脚本 `scripts/test-lf-file-exchange.ps1` 单独覆盖。

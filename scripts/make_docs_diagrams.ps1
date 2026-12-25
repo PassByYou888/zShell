@@ -1,4 +1,4 @@
-﻿#requires -Version 5.1
+#requires -Version 5.1
 <#
 .SYNOPSIS
   Draws the zShell documentation diagrams as deterministic vector PNGs.
@@ -13,6 +13,7 @@
     repo-structure.png    - self-contained repository layout and verification results
     remote-flow.png       - request/response flow of one remote render round trip
     cross-platform-matrix.png - cross-platform test matrix and evidence strip (L1/L2, 3 fixes)
+    lf-file-exchange.png  - bidirectional file exchange (client app + server reverse calls, 4 paths)
 
 .PARAMETER OutDir
   Output folder. Defaults to docs\diagrams under the repository root.
@@ -514,8 +515,96 @@ function New-CrossPlatformDiagram {
     Save-Canvas $bmp 'cross-platform-matrix.png'
 }
 
+function New-FileExchangeDiagram {
+    $W = 1600; $H = 1000
+    $bmp = New-Canvas $W $H '#060A17' '#101B33' 28
+    Add-Orbs $W $H
+
+    $cg = $script:G
+    $hdr = New-Object System.Drawing.Pen((Col '#22D3EE' 150), 2)
+    $cg.DrawLine($hdr, 70, 54, 70, 946)
+    $hdr.Dispose()
+
+    Draw-Chip 'zShell · LINGOFUSE · 双向文件通道' 96 54 34 '#0E7490' 120 '#22D3EE' '#CFFAFE' 15 $true
+    Draw-Text '两端都能收发文件：一条 TCP 连接，两个 zShell 应用' 96 106 42 '#F8FAFC' $true 'left' 1400
+    Draw-Text 'A 机（智能体 / 无 GPU）与 B 机（GPU 执行节点）互为调用方：客户端发/收、服务端也能主动发/收' 96 168 19 '#94A3B8' $false 'left' 1400
+
+    # --- A machine card ---
+    $ay = 216; $ah = 296
+    Fill-Round 70 $ay 440 $ah 20 '#0F172A' 232 '#22D3EE' 210 1.6
+    Fill-Round 70 $ay 8 $ah 4 '#22D3EE' 235 '' 0 0
+    Draw-Text 'A 机 · 智能体机（无 GPU）' 98 ($ay + 16) 24 '#F8FAFC' $true 'left' 380
+    $w = Draw-Chip 'lf_shell_client' 98 ($ay + 54) 30 '#164E63' 235 '#22D3EE' '#CFFAFE' 13.5 $true
+    $w2 = Draw-Chip '--local-app ZShellPeer' (116 + $w) ($ay + 54) 30 '#4C1D95' 235 '#A855F7' '#F3E8FF' 13.5 $true
+    Draw-Text '--send <local> [remote]  → put_file 推到 B' 98 ($ay + 104) 16 '#CFFAFE' $false 'left' 388
+    Draw-Text '--recv <remote> [local]  ← get_file 从 B 取回' 98 ($ay + 138) 16 '#BAE6FD' $false 'left' 388
+    Draw-Text '--upload / --fetch 为旧别名（保留）' 98 ($ay + 172) 14.5 '#94A3B8' $false 'left' 388
+    Draw-Text '--local-dir <dir> 反向上报目录 · --hold-ms 保持连接' 98 ($ay + 204) 14.5 '#C4B5FD' $false 'left' 388
+    Draw-Text '反向应用 ZShellPeer：ping · get_file · put_file' 98 ($ay + 240) 14.5 '#C4B5FD' $true 'left' 388
+
+    # --- mesh card ---
+    $mx = 570; $mw = 460
+    Fill-Round $mx $ay $mw $ah 20 '#0B172A' 232 '#38BDF8' 210 1.6
+    Draw-Text 'LingoFuse TCP Mesh' ($mx + 26) ($ay + 16) 24 '#F8FAFC' $true 'left' 400
+    Draw-Text 'host:port（默认 9898）· 一条连接承载双向调用' ($mx + 26) ($ay + 52) 14.5 '#94A3B8' $false 'left' 408
+    Fill-Round ($mx + 24) ($ay + 88) ($mw - 48) 56 14 '#0E7490' 150 '#22D3EE' 180 1.2
+    Draw-Text 'ZShell · 服务端应用' ($mx + 40) ($ay + 96) 15 '#E0F2FE' $true 'left' 390
+    Draw-Text '12 个 API：submit / result / get_file / put_file ...' ($mx + 40) ($ay + 118) 13.5 '#94A3B8' $false 'left' 390
+    Fill-Round ($mx + 24) ($ay + 154) ($mw - 48) 56 14 '#4C1D95' 150 '#A855F7' 180 1.2
+    Draw-Text 'ZShellPeer · 客户端反向应用' ($mx + 40) ($ay + 162) 15 '#F3E8FF' $true 'left' 390
+    Draw-Text '3 个 API：ping · get_file · put_file' ($mx + 40) ($ay + 184) 13.5 '#C4B5FD' $false 'left' 390
+    Draw-Text 'LF_PrepareClient(endpoint, appHnd) 发布反向应用' ($mx + 26) ($ay + 228) 13.5 '#BAE6FD' $false 'left' 408
+    Draw-Text '服务端用 attached TShellLFClient 直接调用对端' ($mx + 26) ($ay + 252) 13.5 '#BAE6FD' $false 'left' 408
+
+    # --- B machine card ---
+    $bx = 1090
+    Fill-Round $bx $ay 440 $ah 20 '#0F172A' 232 '#A855F7' 210 1.6
+    Fill-Round $bx $ay 8 $ah 4 '#A855F7' 235 '' 0 0
+    Draw-Text 'B 机 · GPU 执行节点（无智能体）' ($bx + 28) ($ay + 16) 24 '#F8FAFC' $true 'left' 380
+    $w = Draw-Chip 'lf_shell_server' ($bx + 28) ($ay + 54) 30 '#164E63' 235 '#22D3EE' '#CFFAFE' 13.5 $true
+    $null = Draw-Chip '12 API' (46 + $w + $bx) ($ay + 54) 30 '#4C1D95' 235 '#A855F7' '#F3E8FF' 13.5 $true
+    Draw-Text '--cwd <dir> = 默认会话目录（收件与发件都在这里）' ($bx + 28) ($ay + 104) 15 '#E2E8F0' $false 'left' 388
+    Draw-Text '控制台命令（stdin）：' ($bx + 28) ($ay + 140) 14.5 '#94A3B8' $true 'left' 388
+    Draw-Text 'send <local> [remote]  → 调 A 的 put_file' ($bx + 28) ($ay + 172) 15.5 '#DDD6FE' $false 'left' 388
+    Draw-Text 'recv <remote> [local]  ← 调 A 的 get_file' ($bx + 28) ($ay + 206) 15.5 '#DDD6FE' $false 'left' 388
+    Draw-Text 'peers · help · quit' ($bx + 28) ($ay + 242) 14.5 '#94A3B8' $false 'left' 388
+
+    # --- small link arrows between cards ---
+    Draw-Arrow 514 ($ay + 84) 566 ($ay + 84) '#22D3EE' 3 $true
+    Draw-Arrow 1034 ($ay + 84) 1086 ($ay + 84) '#A855F7' 3 $true
+
+    # --- four paths ---
+    Draw-Text '四条文件路径（均已端到端实测，逐文件 SHA-256 对比）' 70 536 22 '#F1F5F9' $true 'left' 1000
+    $flows = @(
+        @{ x = 70;  y = 582; n = '①'; title = 'A → B · 客户端 --send'; cmd = 'lf_shell_client --endpoint B:9898 --send <local> [remote]'; note = 'put_file 写入 B 的 --cwd 目录；remote 省略时取本地文件名'; edge = '#22D3EE'; badge = '#164E63'; tc = '#CFFAFE' },
+        @{ x = 820; y = 582; n = '②'; title = 'B → A · 客户端 --recv'; cmd = 'lf_shell_client --endpoint B:9898 --recv <remote> [local]'; note = 'get_file 从 B 的 --cwd 拉回产物；local 省略时取远程文件名'; edge = '#38BDF8'; badge = '#0C4A6E'; tc = '#E0F2FE' },
+        @{ x = 70;  y = 696; n = '③'; title = 'B → A · 服务端 console send'; cmd = 'send <local> [remote]   （B 机标准输入）'; note = '服务端调用 A 的 ZShellPeer.put_file，落到 A 的 --local-dir'; edge = '#A855F7'; badge = '#4C1D95'; tc = '#F3E8FF' },
+        @{ x = 820; y = 696; n = '④'; title = 'B → A → B · 服务端 console recv'; cmd = 'recv <remote> [local]   （B 机标准输入）'; note = '服务端调用 A 的 ZShellPeer.get_file，从 A 的 --local-dir 取回'; edge = '#34D399'; badge = '#064E3B'; tc = '#D1FAE5' }
+    )
+    foreach ($f in $flows) {
+        Fill-Round $f.x $f.y 710 100 16 '#0F172A' 228 $f.edge 190 1.4
+        Draw-Text $f.n ($f.x + 18) ($f.y + 12) 28 $f.edge $true 'left' 40
+        Draw-Text $f.title ($f.x + 58) ($f.y + 10) 17 '#F8FAFC' $true 'left' 630
+        Draw-Text $f.cmd ($f.x + 58) ($f.y + 38) 14.5 $f.tc $false 'left' 636 255 'Segoe UI'
+        Draw-Text $f.note ($f.x + 58) ($f.y + 64) 13.5 '#94A3B8' $false 'left' 636
+    }
+
+    # --- evidence strip ---
+    $sy = 818
+    Fill-Round 70 $sy 1460 96 18 '#0B1220' 228 '#334155' 220 1.3
+    Draw-Text '13 / 13' 94 ($sy + 10) 40 '#34D399' $true 'left' 200
+    Draw-Text '端到端断言全部通过 · 4 条路径 SHA-256 一致 · selftest 43 / 43' 94 ($sy + 58) 15 '#CBD5E1' $false 'left' 460
+    $c1 = Draw-Chip 'scripts/test-lf-file-exchange.ps1' 560 ($sy + 30) 36 '#164E63' 235 '#22D3EE' '#CFFAFE' 14.5 $true
+    Draw-Text '真实双进程 · 4 条路径 SHA-256 一致' (560 + $c1 + 14) ($sy + 34) 14.5 '#CBD5E1' $false 'left' 330
+    $null = Draw-Chip '单文件 ≤ 64 MiB' 1215 ($sy + 30) 36 '#4C1D95' 235 '#A855F7' '#F3E8FF' 14 $true
+
+    Draw-Text 'zShell · Bidirectional File Exchange over LingoFuse · 本图由 scripts/make_docs_diagrams.ps1 矢量绘制（非 AI 生成）' 800 938 14 '#64748B' $false 'center'
+    Save-Canvas $bmp 'lf-file-exchange.png'
+}
+
 New-ArchitectureDiagram
 New-RepoStructureDiagram
 New-RemoteFlowDiagram
 New-CrossPlatformDiagram
+New-FileExchangeDiagram
 Write-Host 'diagrams done.'
