@@ -29,7 +29,7 @@ zShell 把这些事情统一到同一套模型里：
 - **一套服务层，多种接入方式**：`TShellService` 统一处理请求；上面可以套本地直接调用、zIPC 同机 RPC、ZNetV2 远程网络代理、LingoFuse TCP 网格，协议与行为一致。
 - **LingoFuse 远程执行与产物回传**：`TShellLFServer` / `TShellLFClient` 把 zShell 的 12 个操作注册成 LingoFuse 同名 API，新增 `get_file` / `put_file`（≤ 64 MiB，二进制安全）在「智能体机（无 GPU）」与「GPU 执行节点」之间搬运命令与图片等产物。
 - **面向智能体的工具门面 `TShellAgentTool`**：直接输出可供大模型 function calling 使用的工具描述 JSON，并把每个操作结果序列化为 JSON。
-- **跨平台设计**：Windows 使用 `cmd.exe` 执行，Unix 使用 `/bin/sh`；源码同时按 Delphi 与 FPC 两种编译器编写（本轮实测环境为 Windows x64 + FPC 3.2.2，其它平台尚未实测，见“验证与边界”）。
+- **跨平台设计**：Windows 使用 `cmd.exe` 执行，Unix 使用 `/bin/sh`；源码同时按 Delphi 与 FPC 两种编译器编写。2026-12-26 跨平台实测：Windows x64、Linux x86_64 为原生运行级（FPC 3.2.2，9 个控制台示例 + 自测 43 项通过）；Linux ARM64 为交叉编译 + QEMU 用户态仿真运行级（FPC 3.3.1）；macOS x86_64 / arm64（Apple Silicon）与 FreeBSD x64 为交叉编译链接级（FPC 3.3.1，未上真机）。详见 [docs/cross-platform-testing.md](docs/cross-platform-testing.md) 与 [PLATFORM_COMPATIBILITY.md](PLATFORM_COMPATIBILITY.md)。
 
 ---
 
@@ -117,8 +117,9 @@ sequenceDiagram
 
 ### 环境要求
 
-- Windows 10/11 x64（本轮唯一完整实测平台）。
-- Free Pascal 3.2.2 x86_64-win64（`fpc.exe`），Delphi 模式（`-Mdelphi`）。脚本按 `-FpcPath`、`LazarusDir`、系统盘/Program Files 下的标准 Lazarus 目录、`PATH` 的顺序自动寻找 FPC 3.2.2；也可手动指定。
+- Windows 10/11 x64：完整运行级实测平台（FPC 3.2.2 + Lazarus `lazbuild`，含 LCL 图形界面 `lf_remote_studio`）。
+- Linux x86_64：原生运行级实测平台（FPC 3.2.2，9 个控制台示例 + `shell_selftest` 43 项通过）；Linux ARM64 已用 FPC 3.3.1 交叉编译并在 QEMU 用户态仿真下跑通（非物理 ARM64 硬件）；macOS x86_64 / arm64 与 FreeBSD x64 仅完成交叉编译链接（L2，未上真机）。各平台工具链、复现命令与缺口见 [docs/cross-platform-testing.md](docs/cross-platform-testing.md)。
+- Free Pascal 3.2.2 x86_64-win64（`fpc.exe`），Delphi 模式（`-Mdelphi`）。脚本按 `-FpcPath`、`LazarusDir`、系统盘/Program Files 下的标准 Lazarus 目录、`PATH` 的顺序自动寻找 FPC 3.2.2；也可手动指定。Linux 下的 `build.ps1` 不适用，请按 `docs/cross-platform-testing.md` 直接用 `fpc` 编译，并先按 `dep/zIPC/BUILD_LINUX.md` 构建 `libz_ipc.so` 放到可执行文件同目录。
 - 仓库自包含：`dep/lingofuse`、`dep/zNetV2`、`dep/zIPC` 随仓携带，不需要安装或引用任何外部 Z 库源码目录，也不需要额外安装网络或 IPC 运行库（`dep/zNetV2/binary/z_ipc_64.dll` 随仓库提供并由构建脚本复制到输出目录）。克隆后可直接运行 `powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1` 自检，详见 [docs/self-contained-build.md](docs/self-contained-build.md)。
 
 ### 构建
@@ -254,6 +255,14 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1
 
 ## 验证与边界
 
+2026-12-26 跨平台测试结论（分级口径：L1 运行级、L2 编译级、L3 未实测；完整记录见 [docs/cross-platform-testing.md](docs/cross-platform-testing.md)）：
+
+- Linux x86_64（L1，FPC 3.2.2 原生）：9 个控制台示例全部编译通过；`shell_selftest` 输出 `pass=43 fail=0`；`shell_cli -c "echo cli-works && uname -s"` 输出 `cli-works` 与 `Linux`；`agent_tool_demo` 退出码 0（49 行）；zIPC 与 ZNetV2 跨进程 ping / 执行命令 / 错误 token 拒绝通过；LingoFuse 跨进程 TCP 回环完成 ping、远程执行写文件、`--fetch` 取回、`--upload` 上传，取回与上传文件两侧 SHA-256 一致，错误密码连接失败并退出 1。
+- Linux ARM64（L1，FPC 3.3.1 交叉编译 + QEMU 6.2.0 用户态仿真，非物理硬件）：9 个控制台示例全部编译通过；`shell_selftest` 输出 `pass=43 fail=0`；`shell_cli` 与 `agent_tool_demo` 正常；LingoFuse 两个 QEMU ARM64 进程间 ping、远程执行、取回、上传通过且 SHA-256 一致，错误密码被拒绝。
+- macOS x86_64 与 macOS arm64（Apple Silicon）（L2，FPC 3.3.1 交叉编译 + macOS SDK 14.2 + clang/LLD 14）：各 9 个控制台示例全部编译链接通过，产物分别为 `Mach-O 64-bit x86_64 executable` 与 `Mach-O 64-bit arm64 executable`，动态库依赖仅 `libSystem.B.dylib`；未在 macOS 真机运行。
+- FreeBSD x64（L2，FPC 3.3.1 交叉编译 + clang/LLD 14 + FreeBSD sysroot）：9 个控制台示例全部编译链接通过，产物为 FreeBSD 15.0 ELF 64 位可执行文件；未在 FreeBSD 上运行。
+- 本轮为 Linux / macOS 交叉编译修复了 3 处跨平台缺陷：`cd` 同时剥离单引号与双引号（`source/Z.Shell.Session.pas`）、FPC/Linux 下 `GetModuleName(0)` 为空时回退到可执行文件路径加载 `libz_ipc.so`（`dep/zNetV2/source/Z.IPC.API.pas` 及同名副本）、SIGPIPE 处理改用可移植的 `signalhandler` 类型（`dep/zNetV2/source/Z.ShellRunner.pas`）；改动后 Windows `build.ps1` 全量回归通过，`shell_selftest.exe` 仍为 `pass=43 fail=0`。
+
 本轮在 Windows x64 + FPC 3.2.2 上完成并通过的验证：
 
 - `build.ps1` 在干净输出目录编译出全部 10 个可执行文件（含 `lazbuild` 构建的 `lf_remote_studio.exe`）。
@@ -265,15 +274,15 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1
 - `agent_tool_demo` 退出码 0，完整输出工具 Schema 与 49 行工具交互记录。
 - 自包含洁净克隆复验（2026-12-26）：从 Gitee 匿名 `git clone --depth 1`（666 个文件）到全新目录，直接运行 `build.ps1` 编译全部 10 个示例通过（191 s），`shell_selftest.exe` 输出 `pass=43 fail=0`，`lf_remote_studio.exe --smoke` 输出 `pass=10 fail=0 ok=true`，`scripts/verify-selfcontained.ps1` 输出 `SELF-CONTAINED: PASS (0 problems)`；`fpc -vt` 编译日志显示除 FPC 安装配置外只打开克隆目录内的文件。
 
-完整记录与数字见 [docs/verification.md](docs/verification.md)，自包含构建细节见 [docs/self-contained-build.md](docs/self-contained-build.md)。
+完整记录与数字见 [docs/verification.md](docs/verification.md) 与 [docs/cross-platform-testing.md](docs/cross-platform-testing.md)，自包含构建细节见 [docs/self-contained-build.md](docs/self-contained-build.md)。
 
 未验证或需要使用者注意的边界：
 
-- Linux、macOS、BSD 等平台未在本仓库实测；源码中有 `{$IFDEF MSWINDOWS}` 分支与 Unix `/bin/sh` 分支，zIPC 自带 Linux 构建脚本，但都需要目标平台自行编译与复测。
-- Delphi（Win32/Win64）未实测，本轮只验证 FPC 3.2.2 x86_64-win64。
+- 物理 ARM64 设备、macOS 真机（Intel 与 Apple Silicon）与 FreeBSD 真机上的运行：尚未实测；Linux ARM64 的通过结果来自 QEMU 用户态仿真，macOS 与 FreeBSD 仅为交叉编译链接级（L2）。Linux / macOS 下的 LCL 图形界面 `lf_remote_studio` 未编译、未运行；Unix 下的 `libz_ipc.so` 需要按 `dep/zIPC/BUILD_LINUX.md` 自行构建，FreeBSD 的 `libz_ipc.so` 未构建与测试。
+- Delphi（Win32/Win64）未实测，目前只验证 FPC 3.2.2（Windows x64、Linux x86_64 原生）与 FPC 3.3.1（交叉目标）。
 - ZNetV2 与 LingoFuse 网格本身都不是加密传输；token / password 鉴权只能防止未授权调用，不能防止网络窃听或中间人攻击。不要把服务直接暴露到公网或不可信网络，应只监听回环、内网，或置于 TLS / VPN / 跳板机之后。
 - 远程执行会以服务端进程的权限运行任意命令，命令字符串不做沙箱隔离与参数白名单；只应对受信任的客户端开放。
-- zShell 对第三方依赖 `dep/zNetV2` 做了一处运行时生命周期补丁与 `Z.Define.inc` 替换，详见 `docs/dependency-patch-znetv2.md`；升级依赖副本时必须复核该补丁是否仍需要。
+- zShell 对第三方依赖 `dep/zNetV2` 做了一处运行时生命周期补丁、`Z.Define.inc` 替换，以及两处跨平台修复（`GetModuleName(0)` 为空时回退可执行文件路径加载 `libz_ipc.so`、SIGPIPE 处理改用可移植的 `signalhandler` 类型），详见 `docs/dependency-patch-znetv2.md`；升级依赖副本时必须逐项复核这些改动是否仍需要。
 
 ---
 

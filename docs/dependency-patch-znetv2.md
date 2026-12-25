@@ -1,6 +1,6 @@
-# ZNetV2 依赖副本修改说明：FPC 接口生命周期补丁与 Define 替换
+# ZNetV2 依赖副本修改说明：FPC 生命周期补丁、Define 替换与跨平台修复
 
-本页记录 `dep/zNetV2` 相对上游拷贝的两处改动，以及为什么 zShell 必须带上它们。升级依赖副本时必须逐项复核。
+本页记录 `dep/zNetV2` 相对上游拷贝的四类改动，以及为什么 zShell 必须带上它们。升级依赖副本时必须逐项复核。
 
 ## 改动一：`Z.Define.inc` 使用替换版
 
@@ -43,6 +43,50 @@ FPC 处理 `(driver as ICrossSocket).Connect` 这类表达式时，会为临时�
 - 补丁只影响对象生命周期管理，不改协议、不改数据路径；如果出现新的断连现象，先确认该补丁仍生效。
 - 不要顺手修改其它已经恢复原样的依赖文件（调试期间插入日志的 `Z.FP.Net.Client.CrossSocket.pas`、`Z.FP.Net.CrossSocket.Iocp.pas`、`Z.Net.imp_IO.inc` 等均已还原）。
 
+## 改动三：`Z.IPC.API.pas` 动态库同目录加载回退（2026-12-26）
+
+### 现象
+
+FPC/Linux 下运行 zIPC 相关示例时，即使把 `libz_ipc.so` 放在可执行文件同目录，不设置 `LD_LIBRARY_PATH` 仍加载失败。
+
+### 根因
+
+`dep/zNetV2/source/Z.IPC.API.pas` 的 FPC 分支用 `GetModuleName(0)` 获取可执行文件路径来构造「同目录加载」路径；FPC/Linux 的 `GetModuleName(0)` 返回空字符串，导致路径退化为当前目录的 `libz_ipc.so`。
+
+### 修复方式
+
+- `dep/zNetV2/source/Z.IPC.API.pas`：FPC 分支先判断 `GetModuleName(0) <> ''`，为空时改用 `ExtractFilePath(ExpandFileName(ParamStr(0)))` 与默认库名拼接。
+- `dep/zNetV2/source/sec/sec.IPC.API.pas` 是同一绑定的未编译副本，同步做相同改动以保持一致；实际参与编译的是 `source/Z.IPC.API.pas`。
+
+### 验证
+
+- Linux x86_64 与 Linux ARM64（QEMU）下不设置 `LD_LIBRARY_PATH`，`shell_selftest` 43 项通过，zIPC 跨进程 ping / exec 通过。
+- Windows x64 回归：`build.ps1` 全量编译成功，`shell_selftest.exe` 输出 `pass=43 fail=0`。
+
+## 改动四：`Z.ShellRunner.pas` SIGPIPE 信号类型（2026-12-26）
+
+### 现象
+
+macOS（Darwin）交叉编译 `Z.ShellRunner.pas` 时报 `signalhandler_t` 未声明。
+
+### 根因
+
+初始化段 `FpSignal(SIGPIPE, signalhandler_t(SIG_IGN))` 使用的 `signalhandler_t` 仅在 Linux RTL 中声明；Darwin RTL 提供的是 `signalhandler`。
+
+### 修复方式
+
+改为 `FpSignal(SIGPIPE, signalhandler(SIG_IGN))`，`signalhandler` 为可移植的 RTL 类型，Linux 上等价。
+
+### 验证
+
+- Linux x86_64 原生与 Linux ARM64（QEMU）`shell_selftest` 43 项通过。
+- macOS x86_64 / arm64 与 FreeBSD x64 交叉编译链接 `shell_selftest` 等 9 个控制台示例通过（L2，未运行）。
+- Windows x64 回归：`shell_selftest.exe` 输出 `pass=43 fail=0`。
+
+### 复核要求
+
+- 升级 `dep/zNetV2` 时对照这两处：若上游已在 `Z.IPC.API.pas` 处理 `GetModuleName(0)` 为空的情况、且 `Z.ShellRunner.pas` 已使用可移植类型或自带 Darwin 兼容分支，可去掉对应改动，但必须在 Linux 与 Windows 重新跑自测与跨进程测试。详细跨平台记录见 `docs/cross-platform-testing.md`。
+
 ## 改动归属与许可
 
-上述两处改动是 zShell 项目为 FPC 兼容做的修改，已在 `THIRD_PARTY_NOTICES.md` 中声明；`dep/zNetV2` 其余文件保持上游 ZNetV2 的 MIT 许可与归属，详见 `LICENSES/MIT-zNetV2.txt`。
+上述改动是 zShell 项目为 FPC 与跨平台兼容做的修改，已在 `THIRD_PARTY_NOTICES.md` 中声明；`dep/zNetV2` 其余文件保持上游 ZNetV2 的 MIT 许可与归属，详见 `LICENSES/MIT-zNetV2.txt`。

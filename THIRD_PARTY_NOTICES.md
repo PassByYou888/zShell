@@ -14,9 +14,11 @@
 - 来源：Z 系上游仓库 zNetV2（`PassByYou888/zNetV2`），随仓副本包含 `source/`、`binary/`、`docs/`、`README.md`、`README_EN.md`、`llms.txt`、`LICENSE`。
 - 版权：Copyright (c) 2026 老张。
 - 许可：MIT License，上游许可原文保留在 `dep/zNetV2/LICENSE`，副本全文见 `LICENSES/MIT-zNetV2.txt`。
-- 修改声明（zShell 项目为 FPC 兼容所做）：
+- 修改声明（zShell 项目为 FPC 与跨平台兼容所做）：
   - `dep/zNetV2/source/Z.Define.inc` 替换为 Z 系知识库规定的替换版（MD5 `DA6A5FD9DC60344B1DED002E1691243`），不是上游母体开发版。
   - `dep/zNetV2/source/Z.FP.Net.CrossSocket.Base.pas` 增加手动生命周期类 `TZManualLifecycleObject`，`TAbstractCrossSocket` 改继承该类，修复 FPC 下临时接口释放导致握手后立即断连的问题；详细根因与复核要求见 `docs/dependency-patch-znetv2.md`。
+  - `dep/zNetV2/source/Z.IPC.API.pas`（及未编译的同步副本 `dep/zNetV2/source/sec/sec.IPC.API.pas`）：FPC 下 `GetModuleName(0)` 为空时回退到可执行文件路径加载 `libz_ipc.so`，修复 Linux 下不设 `LD_LIBRARY_PATH` 无法从同目录加载的问题。
+  - `dep/zNetV2/source/Z.ShellRunner.pas`：SIGPIPE 处理从 `signalhandler_t` 改为可移植的 `signalhandler` 类型，修复 Darwin 交叉编译。
   - 其余 zNetV2 文件与上游拷贝保持一致；调试期间临时加过日志的文件已从上游源恢复。
 - 依赖闭包说明：zShell 的 `uses` 闭包落在 `dep/zNetV2/source/` 与 `source/sec/`，其中 `Z.ShellRunner.pas` 提供跨平台子进程执行与管道收集。
 

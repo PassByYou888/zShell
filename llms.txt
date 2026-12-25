@@ -8,7 +8,7 @@ zShell is a cross-platform shell execution library for AI agents and multi-proce
 Key facts
 ---------
 - Language: Pascal (Delphi / FPC 3.2.2, -Mdelphi).
-- Validated platform: Windows x64 with FPC 3.2.2 only. Unix and Delphi branches exist in source but are untested.
+- Validated platforms (2026-12-26): Windows x64 and Linux x86_64 run-verified natively with FPC 3.2.2; Linux ARM64 run-verified with FPC 3.3.1 cross-compilation + QEMU user-mode emulation (not physical hardware); macOS x86_64, macOS arm64 and FreeBSD x64 compile-and-link verified only with FPC 3.3.1 (not run on real machines). Delphi is untested. See docs/cross-platform-testing.md.
 - Original code license: MIT, Copyright (c) 2026 LaoZhang (PassByYou888).
 - Vendored dependencies: dep/zNetV2, dep/zIPC and dep/lingofuse (LingoFuse TCP mesh), all MIT, Copyright (c) 2026 LaoZhang; see THIRD_PARTY_NOTICES.md and LICENSES/. The repository is self-contained: every dependency, search path and {$I} include lives in-tree (no external Z library source tree is referenced); a fresh clone builds directly with build.ps1.
 - Default zIPC queue: zshell; default handler: zshell/request.
@@ -89,14 +89,23 @@ Verified on 2026-12-21, Windows x64 + FPC 3.2.2:
 - Cross-process ZNetV2: ping returns pong; exec echo returns quiet-net; env var persists in same session; wrong token returns [error] unauthorized.
 - agent_tool_demo exits 0 with schema and 49 lines of tool results.`n`nVerified on 2026-12-26, Windows x64 + FPC 3.2.2 + Lazarus lazbuild:`n- build.ps1 builds all 10 executables.`n- shell_selftest.exe reports pass=43 fail=0 (new group E: 10 LingoFuse TCP checks).`n- Cross-process over TCP loopback (lf_shell_server.exe + lf_shell_client.exe on 127.0.0.1:19891): ping, remote command (render_out.png 960x540 108341 bytes), get_file fetch with identical byte count, put_file upload all succeed (exit 0); wrong password fails to connect with "LF_PrepareDone failed"; server prints only [ready] and [stopped] lines.`n- lf_remote_studio.exe --smoke reports RESULT pass=10 fail=0 ok=true; light and dark client-area screenshots taken and visually checked.`n- Self-contained clean-clone check (same date): anonymous git clone --depth 1 from Gitee (666 files) built all 10 demos via build.ps1 in 191 s; shell_selftest pass=43 fail=0; lf_remote_studio --smoke pass=10 fail=0 ok=true; verify-selfcontained.ps1 PASS (0 problems); fpc -vt compile log only opened files inside the clone plus FPC install config.`n- Real two-physical-machine LAN link not yet tested.
 
+Cross-platform verification on 2026-12-26 (baseline commit 44ed02c; full report in docs/cross-platform-testing.md):
+- Linux x86_64 native, FPC 3.2.2 (L1): 9 console demos build; shell_selftest pass=43 fail=0; shell_cli ok; agent_tool_demo exit 0 (49 lines); zIPC and ZNetV2 cross-process ok (wrong token rejected); LingoFuse TCP loopback ping/cmd/fetch/upload ok with identical SHA-256 on both sides and wrong password rejected (exit 1).
+- Linux ARM64, FPC 3.3.1 cross + QEMU 6.2.0 user-mode (L1, emulated, not physical hardware): 9 console demos build; shell_selftest pass=43 fail=0; shell_cli and agent_tool_demo ok; LingoFuse between two QEMU ARM64 processes ok with matching SHA-256 and wrong password rejected.
+- macOS x86_64, macOS arm64 (Apple Silicon), FPC 3.3.1 cross + clang/LLD 14 + macOS SDK 14.2 (L2): 9 console demos each compile and link to Mach-O 64-bit x86_64 / arm64 executables, depending only on libSystem.B.dylib; not executed.
+- FreeBSD x64, FPC 3.3.1 cross + clang/LLD 14 + FreeBSD sysroot (L2): 9 console demos compile and link to FreeBSD 15.0 ELF 64-bit executables; not executed.
+- Cross-platform fixes: cd strips single and double quotes (source/Z.Shell.Session.pas); Z.IPC.API.pas falls back to the executable path when GetModuleName(0) is empty on FPC/Linux; Z.ShellRunner.pas uses portable signalhandler type. Windows regression after fixes: build.ps1 builds all 10 executables, shell_selftest pass=43 fail=0.
+- On Unix, libz_ipc.so is not bundled in the repository binary folder; build it from dep/zIPC (dep/zIPC/BUILD_LINUX.md) and put it next to the executables.
+
 Limits
 ------
-- Linux/macOS/BSD and Delphi are not tested; only FPC 3.2.2 x86_64-win64 is verified.
+- Physical ARM64 hardware, real macOS machines and real FreeBSD machines are not tested (Linux ARM64 is QEMU user-mode; macOS and FreeBSD are L2 compile-only); the LCL GUI lf_remote_studio is built and run on Windows x64 only; no FreeBSD libz_ipc.so has been built or tested.
+- Delphi (Win32/Win64) is not tested; verified toolchains are FPC 3.2.2 (native Windows x64 and Linux x86_64) and FPC 3.3.1 (cross targets).
 - No encryption in ZNetV2 or LingoFuse mesh transport; token/password auth does not prevent eavesdropping or MITM. Use loopback, private network, TLS/VPN/SSH tunnel.
 - Remote execution runs arbitrary commands with server account privileges; no sandbox or command whitelist.
 - No load/stress benchmark yet.
 - Third-party native DLLs bundled in dep/zNetV2/binary (jemalloc, tcmalloc, mimalloc, Snappy) are not original zShell work and their complete upstream license texts are not all bundled yet; verify before commercial redistribution.
-- One runtime patch (Z.FP.Net.CrossSocket.Base.pas) and one Z.Define.inc replacement exist in dep/zNetV2; re-check when updating dependency.
+- Runtime lifecycle patch (Z.FP.Net.CrossSocket.Base.pas), one Z.Define.inc replacement, and two cross-platform fixes (Z.IPC.API.pas load fallback and Z.ShellRunner.pas signalhandler type) exist in dep/zNetV2; re-check them when updating the dependency.
 
 Third-party attribution and risk notice
 ---------------------------------------

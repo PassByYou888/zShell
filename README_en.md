@@ -30,7 +30,7 @@ zShell unifies these under one model:
 - **Sync execution and async jobs**: synchronous calls take a millisecond timeout; background jobs return a `job_id` immediately and support status/result polling, stdin writes, stdin close and kill.
 - **One service layer, four access paths**: `TShellService` handles request semantics; the same protocol is reachable in-process, over zIPC for same-machine RPC, over ZNetV2 as a remote shell proxy, or over a LingoFuse TCP mesh for remote execution with artifact transfer.
 - **Agent tool facade (`TShellAgentTool`)**: returns a function-calling tool schema as JSON and serialises every tool result as JSON.
-- **Cross-platform design**: `cmd.exe` on Windows and `/bin/sh` on Unix, written for both Delphi and FPC. This round is validated on Windows x64 with FPC 3.2.2 only; other platforms are unverified (see "Verification and limits").
+- **Cross-platform design**: `cmd.exe` on Windows and `/bin/sh` on Unix, written for both Delphi and FPC. Cross-platform testing on 2026-12-26: Windows x64 and Linux x86_64 are run-verified (native, FPC 3.2.2, nine console demos plus 43 self-tests pass); Linux ARM64 is run-verified via cross-compilation and QEMU user-mode emulation (FPC 3.3.1, not physical hardware); macOS x86_64 / arm64 (Apple Silicon) and FreeBSD x64 are compile-and-link verified only (FPC 3.3.1, not executed on real machines). See [docs/cross-platform-testing.md](docs/cross-platform-testing.md) and [PLATFORM_COMPATIBILITY.md](PLATFORM_COMPATIBILITY.md).
 
 ---
 
@@ -78,7 +78,9 @@ Transports only move request and response frames: zIPC uses a same-machine share
 
 ## Quick start
 
-Requirements: Windows 10/11 x64, Free Pascal 3.2.2 x86_64-win64 in Delphi mode (`-Mdelphi`). The repository is self-contained: `dep/lingofuse`, `dep/zNetV2` and `dep/zIPC` ship in-tree, no external Z library source tree is referenced, and the runtime DLLs (`dep/zNetV2/binary/z_ipc_64.dll` and friends) are copied to the output directory by the build script. `build.ps1` discovers FPC 3.2.2 via `-FpcPath`, `LazarusDir`, the standard Lazarus folder on the system drive / under Program Files, then `PATH`.
+Requirements: Windows 10/11 x64 for the full run-verified build (Free Pascal 3.2.2 x86_64-win64 in Delphi mode `-Mdelphi`, plus Lazarus `lazbuild` for the LCL GUI `lf_remote_studio`). Linux x86_64 is also run-verified natively with FPC 3.2.2 (nine console demos, `shell_selftest` 43 checks); Linux ARM64 was cross-compiled with FPC 3.3.1 and run under QEMU user-mode emulation (not physical ARM64 hardware); macOS x86_64 / arm64 and FreeBSD x64 are compile-and-link verified only (L2, not run on real machines). Toolchains, reproduction commands and gaps are listed in [docs/cross-platform-testing.md](docs/cross-platform-testing.md). On Linux, `build.ps1` does not apply: build with `fpc` directly as shown in that document, and first build `libz_ipc.so` from the vendored `dep/zIPC` source (`dep/zIPC/BUILD_LINUX.md`) and place it next to the executables.
+
+The repository is self-contained: `dep/lingofuse`, `dep/zNetV2` and `dep/zIPC` ship in-tree, no external Z library source tree is referenced, and the runtime DLLs (`dep/zNetV2/binary/z_ipc_64.dll` and friends) are copied to the output directory by the build script. `build.ps1` discovers FPC 3.2.2 via `-FpcPath`, `LazarusDir`, the standard Lazarus folder on the system drive / under Program Files, then `PATH`.
 
 Build all demos:
 
@@ -163,6 +165,14 @@ See `demos/README.md` (Chinese) and `demos/README_en.md` for details.
 
 ## Verification and limits
 
+Cross-platform results (2026-12-26; levels: L1 run-verified, L2 compile-and-link verified, L3 untested; full report in [docs/cross-platform-testing.md](docs/cross-platform-testing.md)):
+
+- Linux x86_64 (L1, native FPC 3.2.2): all nine console demos build; `shell_selftest` reports `pass=43 fail=0`; `shell_cli -c "echo cli-works && uname -s"` prints `cli-works` and `Linux`; `agent_tool_demo` exits 0 with 49 lines; cross-process zIPC and ZNetV2 ping / exec / wrong-token rejection pass; LingoFuse over TCP loopback completes ping, remote command writing a file, `--fetch` and `--upload` with identical SHA-256 on both sides, and rejects a wrong password with exit code 1.
+- Linux ARM64 (L1, cross-compiled with FPC 3.3.1 and run under QEMU 6.2.0 user-mode emulation, not physical hardware): all nine console demos build; `shell_selftest` reports `pass=43 fail=0`; `shell_cli` and `agent_tool_demo` pass; LingoFuse between two QEMU ARM64 processes completes ping, remote command, fetch and upload with matching SHA-256, and rejects a wrong password.
+- macOS x86_64 and macOS arm64 / Apple Silicon (L2, cross-compiled with FPC 3.3.1, macOS SDK 14.2 and clang/LLD 14): all nine console demos compile and link; products are `Mach-O 64-bit x86_64 executable` and `Mach-O 64-bit arm64 executable`, depending only on `libSystem.B.dylib`; not executed on macOS.
+- FreeBSD x64 (L2, cross-compiled with FPC 3.3.1, clang/LLD 14 and a FreeBSD sysroot): all nine console demos compile and link to FreeBSD 15.0 ELF 64-bit executables; not executed on FreeBSD.
+- Three cross-platform defects were fixed for Linux and macOS cross-compilation: `cd` now strips both single and double quotes (`source/Z.Shell.Session.pas`), the FPC/Linux empty `GetModuleName(0)` now falls back to the executable path when loading `libz_ipc.so` (`dep/zNetV2/source/Z.IPC.API.pas` and its duplicate copy), and SIGPIPE setup uses the portable `signalhandler` type (`dep/zNetV2/source/Z.ShellRunner.pas`). After the fixes the Windows `build.ps1` regression builds all demos and `shell_selftest.exe` still reports `pass=43 fail=0`.
+
 Verified on Windows x64 with FPC 3.2.2 and Lazarus `lazbuild` (2026-12-26 update; 2026-12-21 baseline figures in parentheses):
 
 - `build.ps1` builds all ten executables from a clean output directory (seven in the baseline).
@@ -177,11 +187,11 @@ Verified on Windows x64 with FPC 3.2.2 and Lazarus `lazbuild` (2026-12-26 update
 
 Limits users must know:
 
-- Linux, macOS and BSD are not tested here. The source has Windows and Unix branches and zIPC ships a Linux build script, but each target platform must be built and re-tested by the user.
-- Delphi (Win32/Win64) is not tested; only FPC 3.2.2 x86_64-win64 is verified.
+- Physical ARM64 hardware, real macOS machines (Intel and Apple Silicon) and real FreeBSD machines are not tested. The Linux ARM64 pass comes from QEMU user-mode emulation; macOS and FreeBSD are compile-and-link level only (L2). The LCL GUI `lf_remote_studio` is not built or run on Linux/macOS; on Unix, `libz_ipc.so` must be built from `dep/zIPC` (`dep/zIPC/BUILD_LINUX.md`), and no FreeBSD `libz_ipc.so` has been built or tested.
+- Delphi (Win32/Win64) is not tested; only FPC 3.2.2 (native Windows x64 and Linux x86_64) and FPC 3.3.1 (cross targets) are verified.
 - Neither ZNetV2 nor the LingoFuse mesh is encrypted. Token / password authentication prevents unauthorised calls but not eavesdropping or man-in-the-middle attacks. The `get_file` / `put_file` channel is relative to the session working directory but is not a sandbox. Never expose the server directly to the public internet or untrusted networks; bind to loopback or a private network, or place it behind TLS/VPN/SSH tunnel.
 - Remote execution runs arbitrary commands with the server process's privileges and has no sandbox or command whitelist. Only serve trusted clients.
-- zShell carries one runtime lifecycle patch and one config replacement inside `dep/zNetV2`; see `docs/dependency-patch-znetv2.md`. Re-check the patch when updating the vendored dependency.
+- zShell carries one runtime lifecycle patch, one config replacement and two cross-platform fixes inside `dep/zNetV2`; see `docs/dependency-patch-znetv2.md`. Re-check them when updating the vendored dependency.
 
 ---
 

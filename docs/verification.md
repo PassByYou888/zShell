@@ -122,3 +122,51 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -OutDir <fresh-output-dir>
 - 开发目录独立构建复验：改后的 `build.ps1 -OutDir <新目录>` 编译 10 个示例成功（202 秒），`shell_selftest.exe` → `RESULT  pass=43 fail=0`。
 - 构建脚本改动：`build.ps1` 默认输出目录改为 `%TEMP%\zshell_build`；FPC / lazbuild 自动查找不再写死盘符路径；新增随仓缺件检查与 `Get-RepoPath` 越界守卫；`-Demo` 支持逗号分隔（`powershell -File` 调用可识别）。`source/Z.Shell.Session.pas` 只改了一行注释措辞，无行为变化。
 - 图表：`scripts/make_docs_diagrams.ps1` 用 System.Drawing 矢量绘制 `docs/diagrams/architecture.png`、`repo-structure.png`、`remote-flow.png`（1600×1000，非 AI 生成），三张均已目视核对。
+
+## 2026-12-26 增补：跨平台测试（Linux x86_64 / Linux ARM64 / macOS / FreeBSD）
+
+完整报告、工具链、SHA-256 对照与占位符复现命令见 [cross-platform-testing.md](cross-platform-testing.md)。本节记录要点，整理前基线提交为 `44ed02c`。
+
+### 测试环境
+
+- Linux x86_64 虚拟机，Ubuntu 22.04.5 LTS，内核 6.6，4 核。
+- 原生编译器：Free Pascal 3.2.2（x86_64-linux，Delphi 模式）。
+- 交叉编译器：Free Pascal 3.3.1（源码自建，Delphi 模式），目标 aarch64-linux、x86_64-darwin、aarch64-darwin、x86_64-freebsd。
+- 其它工具链：QEMU 6.2.0 用户态、clang / LLD 14.0.0、macOS SDK 14.2、FreeBSD 15.0 sysroot。
+- Unix 下 `libz_ipc.so` 需按 `dep/zIPC/BUILD_LINUX.md` 从随仓源码构建并放到可执行文件同目录；本轮使用预先构建的 x86_64 与 arm64 版本。
+
+### Linux x86_64 原生（L1）
+
+- 9 个控制台示例全部编译通过：`shell_cli`、`agent_tool_demo`、`ipc_shell_server`、`ipc_shell_client`、`net_shell_server`、`net_shell_client`、`lf_shell_server`、`lf_shell_client`、`shell_selftest`。
+- `shell_selftest`：`RESULT  pass=43 fail=0`。
+- `shell_cli -c "echo cli-works && uname -s"`：退出码 0，输出 `cli-works` 与 `Linux`。
+- `agent_tool_demo`：退出码 0，49 行输出，末尾 `RESULT {"ok":true,...}`。
+- zIPC 跨进程：ping 返回 `[pong] zShell service "zshell-ipc:..."`，`--exec` 输出 `ipc-exec-ok`，作业状态 `[job=job-1 state=done exit=0 ...]`。
+- ZNetV2 跨进程：ping 返回 `[pong] zShell service "zshell-net:..."`，`--exec` 输出 `net-exec-ok`；错误 token 返回 `[error] unauthorized`，退出码 1。
+- LingoFuse 跨进程 TCP 回环：`[ping]`、`[cmd] state=done exit=0`、`[fetch]`、`[upload]` 全部成功，退出码 0；取回文件与上传文件两侧 SHA-256 分别一致（取回 `7f3ebc73...`，上传 `2171e3d2...`，全文见 cross-platform-testing.md）；错误密码输出 `[error] connect failed: LF_PrepareDone failed: 127.0.0.1:19891`，退出码 1。
+
+### Linux ARM64 交叉编译 + QEMU 用户态仿真（L1，非物理硬件）
+
+- 9 个控制台示例全部编译通过。
+- `qemu-aarch64 -L <arm64 sysroot>` 下：`shell_selftest` 输出 `RESULT  pass=43 fail=0`；`shell_cli -c "echo arm64-cli-ok"` 输出 `arm64-cli-ok`；`agent_tool_demo` 退出码 0，49 行输出。
+- LingoFuse 两个 QEMU ARM64 进程经 TCP 回环：`[ping]`、`[cmd] state=done exit=0`、`[fetch] render_arm.txt -> got_arm.txt (19 bytes)`、`[upload] up_arm.txt -> remote_up_arm.txt (24 bytes)` 成功，退出码 0；取回产物与上传文件两侧 SHA-256 均一致（取回 `96faa5ef...`，上传 `509c05a8...`）；错误密码连接失败，退出码 1。
+
+### macOS x86_64 与 macOS arm64（L2，仅编译链接）
+
+- 使用 FPC 3.3.1 的 `ppcrossx64`（`-Tdarwin`）与 `ppcrossa64`（`-Tdarwin -Paarch64`），`-XLL` 链接、`-XR` 指向 macOS SDK 14.2；`ld64.lld` 包装脚本把 `-macosx_version_min` / `-macos_version_min` 改写为 `-platform_version macos 11.0 14.2`。
+- 两个架构各 9 个控制台示例全部编译链接成功：x86_64 产物为 `Mach-O 64-bit x86_64 executable`，arm64 产物为 `Mach-O 64-bit arm64 executable`，动态库依赖只有 `/usr/lib/libSystem.B.dylib`。
+- 未在 macOS 真机运行，未做运行级自测，未编译 `lf_remote_studio`。
+
+### FreeBSD x64（L2，仅编译链接）
+
+- 使用 FPC 3.3.1 的 `ppcrossx64`，`-Tfreebsd -dFPC_USE_LIBC -XPx86_64-freebsd-`，`-XR` 指向 FreeBSD sysroot，链接器为 LLD 14（`-m elf_x86_64_fbsd -z notext`）。
+- 9 个控制台示例全部编译链接成功，产物为 `ELF 64-bit LSB executable, x86-64, version 1 (FreeBSD), interpreter /usr/libexec/ld-elf.so.1, for FreeBSD 15.0 (1500068)`。
+- 未在 FreeBSD 上运行，FreeBSD 的 `libz_ipc.so` 未构建与测试。
+
+### 本轮跨平台修复与 Windows 回归
+
+- `source/Z.Shell.Session.pas`：`cd` 原先只剥离成对双引号，POSIX 单引号路径无法解析，导致 Linux `builtin cd` 自测失败；现同时剥离成对单引号与双引号。
+- `dep/zNetV2/source/Z.IPC.API.pas`（以及未参与编译的同名副本 `dep/zNetV2/source/sec/sec.IPC.API.pas`）：FPC/Linux 下 `GetModuleName(0)` 返回空串，改为回退到 `ExtractFilePath(ExpandFileName(ParamStr(0)))` 加载 `libz_ipc.so`，无需设置 `LD_LIBRARY_PATH`。
+- `dep/zNetV2/source/Z.ShellRunner.pas`：初始化段 `signalhandler_t` 仅 Linux RTL 声明，Darwin 只有 `signalhandler`，改为可移植的 `signalhandler(SIG_IGN)`。
+- Windows 回归：改动后 `build.ps1` 全量编译 10 个可执行文件成功，`shell_selftest.exe` 输出 `RESULT  pass=43 fail=0`。
+- 仍未验证：物理 ARM64 硬件、macOS 真机（Intel 与 Apple Silicon）、FreeBSD 真机、Linux/macOS 的 LCL GUI、两台物理机的真实跨机 LingoFuse 链路、Delphi。
