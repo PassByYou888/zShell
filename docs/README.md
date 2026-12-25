@@ -9,7 +9,7 @@
 - `self-contained-build.md`：仓库自包含说明与洁净克隆实测：随仓依赖清单、三条搜索路径来源、`build.ps1` 越界守卫、`scripts/verify-selfcontained.ps1` 自检输出、克隆即编译的一键步骤与依赖升级做法。
 - `verification.md`：实测环境、命令、结果记录（含 LingoFuse 传输、GUI 演示、自包含洁净克隆复验与跨平台测试摘要）与未覆盖平台清单。
 - `cross-platform-testing.md`：2026-12-26 跨平台测试报告：Windows / Linux x86_64 / Linux ARM64（QEMU 仿真）/ macOS x86_64 与 arm64 / FreeBSD x64 的分级结论、工具链、SHA-256 对照、跨平台修复与占位符复现命令。
-- `diagrams/`：`architecture.png`（远程执行架构）、`repo-structure.png`（仓库自包含结构）、`remote-flow.png`（远程执行流程），均由 `scripts/make_docs_diagrams.ps1` 矢量绘制。
+- `diagrams/`：`architecture.png`（远程执行架构）、`repo-structure.png`（仓库自包含结构）、`remote-flow.png`（远程执行流程）、`cross-platform-matrix.png`（跨平台测试矩阵与证据条），均由 `scripts/make_docs_diagrams.ps1` 矢量绘制。
 - `screenshots/`：`lf_remote_studio` 浅色/深色实机截图。
 
 其它入口：根目录 `README.md` / `README_en.md`、示例说明 `demos/README.md`、第三方归属 `THIRD_PARTY_NOTICES.md`、许可全文 `LICENSES/README.md`、自包含核验脚本 `scripts/verify-selfcontained.ps1`、模型速览 `llms.txt`。

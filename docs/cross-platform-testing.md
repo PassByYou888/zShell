@@ -4,6 +4,8 @@
 
 ## 1. 结果总览
 
+![zShell 跨平台测试矩阵：6 个目标、9 个控制台示例全部构建通过](diagrams/cross-platform-matrix.png)
+
 - Windows x64：L1 运行级。Free Pascal 3.2.2（x86_64-win64）+ Lazarus `lazbuild`；10 个可执行文件（9 个控制台示例 + 1 个 LCL GUI `lf_remote_studio`），`shell_selftest` 43 项通过，zIPC / ZNetV2 / LingoFuse 跨进程与 GUI 自检通过，见 [verification.md](verification.md)。
 - Linux x86_64：L1 运行级（原生编译与运行）。Free Pascal 3.2.2（x86_64-linux）；9 个控制台示例全部编译通过，`shell_selftest` 输出 `RESULT  pass=43 fail=0`；`shell_cli`、`agent_tool_demo`、zIPC 跨进程、ZNetV2 跨进程、LingoFuse 跨进程（远程执行 + 产物取回/上传 + 错误密码拒绝）均通过。
 - Linux ARM64：L1 运行级（交叉编译 + QEMU 6.2.0 用户态仿真，**不是物理 ARM64 硬件**）。Free Pascal 3.3.1（aarch64-linux 交叉编译器）；9 个控制台示例全部编译通过，`shell_selftest` 输出 `RESULT  pass=43 fail=0`；`shell_cli`、`agent_tool_demo`、LingoFuse 跨进程（ping、远程执行写文件、取回、上传、错误密码拒绝）通过。

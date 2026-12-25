@@ -257,6 +257,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1
 
 2026-12-26 跨平台测试结论（分级口径：L1 运行级、L2 编译级、L3 未实测；完整记录见 [docs/cross-platform-testing.md](docs/cross-platform-testing.md)）：
 
+![zShell 跨平台测试矩阵：6 个目标、9 个控制台示例全部构建通过](docs/diagrams/cross-platform-matrix.png)
+
 - Linux x86_64（L1，FPC 3.2.2 原生）：9 个控制台示例全部编译通过；`shell_selftest` 输出 `pass=43 fail=0`；`shell_cli -c "echo cli-works && uname -s"` 输出 `cli-works` 与 `Linux`；`agent_tool_demo` 退出码 0（49 行）；zIPC 与 ZNetV2 跨进程 ping / 执行命令 / 错误 token 拒绝通过；LingoFuse 跨进程 TCP 回环完成 ping、远程执行写文件、`--fetch` 取回、`--upload` 上传，取回与上传文件两侧 SHA-256 一致，错误密码连接失败并退出 1。
 - Linux ARM64（L1，FPC 3.3.1 交叉编译 + QEMU 6.2.0 用户态仿真，非物理硬件）：9 个控制台示例全部编译通过；`shell_selftest` 输出 `pass=43 fail=0`；`shell_cli` 与 `agent_tool_demo` 正常；LingoFuse 两个 QEMU ARM64 进程间 ping、远程执行、取回、上传通过且 SHA-256 一致，错误密码被拒绝。
 - macOS x86_64 与 macOS arm64（Apple Silicon）（L2，FPC 3.3.1 交叉编译 + macOS SDK 14.2 + clang/LLD 14）：各 9 个控制台示例全部编译链接通过，产物分别为 `Mach-O 64-bit x86_64 executable` 与 `Mach-O 64-bit arm64 executable`，动态库依赖仅 `libSystem.B.dylib`；未在 macOS 真机运行。

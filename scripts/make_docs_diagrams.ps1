@@ -12,6 +12,7 @@
     architecture.png      - remote execution architecture (agent host -> Lingofuse TCP mesh -> GPU node)
     repo-structure.png    - self-contained repository layout and verification results
     remote-flow.png       - request/response flow of one remote render round trip
+    cross-platform-matrix.png - cross-platform test matrix and evidence strip (L1/L2, 3 fixes)
 
 .PARAMETER OutDir
   Output folder. Defaults to docs\diagrams under the repository root.
@@ -438,7 +439,83 @@ function New-RemoteFlowDiagram {
     Save-Canvas $bmp 'remote-flow.png'
 }
 
+function New-CrossPlatformDiagram {
+    $W = 1600; $H = 1000
+    $bmp = New-Canvas $W $H '#060A17' '#0E2436' 28
+    Add-Orbs $W $H
+
+    $cg = $script:G
+    $hdr = New-Object System.Drawing.Pen((Col '#22D3EE' 150), 2)
+    $cg.DrawLine($hdr, 70, 54, 70, 960)
+    $hdr.Dispose()
+
+    Draw-Chip 'zShell · CROSS-PLATFORM TEST · 2026-12-26' 96 58 34 '#0E7490' 120 '#22D3EE' '#CFFAFE' 15 $true
+    Draw-Text '跨平台实测：6 个目标，9 个控制台示例全部构建通过' 96 112 42 '#F8FAFC' $true 'left' 1400
+    Draw-Text 'L1 运行级 = 编译并在目标环境实际运行自测；L2 编译级 = 交叉编译链接通过、未在真机运行' 96 176 19 '#94A3B8' $false 'left' 1400
+    Draw-Text '基准提交 44ed02c → 2c983b8 · 完整报告 docs/cross-platform-testing.md' 1504 66 15 '#7DD3FC' $true 'right'
+
+    $cards = @(
+        @{ title = 'Windows x64'; tag = 'L1 运行级'; tc = '#34D399'; tb = '#064E3B'; be = '#10B981';
+           l1 = 'FPC 3.2.2 + Lazarus lazbuild'; l2 = '10 个可执行（9 控制台 + 1 LCL GUI）'; l3 = 'shell_selftest 43 / 43 通过'; l4 = 'zIPC · ZNetV2 · LingoFuse 跨进程通过' },
+        @{ title = 'Linux x86_64'; tag = 'L1 运行级'; tc = '#34D399'; tb = '#064E3B'; be = '#10B981';
+           l1 = 'FPC 3.2.2 原生编译'; l2 = '9 个控制台示例全部构建'; l3 = 'shell_selftest 43 / 43 通过'; l4 = 'zIPC · ZNetV2 · LingoFuse 跨进程通过' },
+        @{ title = 'Linux ARM64'; tag = 'L1 运行级 · QEMU 仿真'; tc = '#34D399'; tb = '#064E3B'; be = '#10B981';
+           l1 = 'FPC 3.3.1 交叉 + QEMU 6.2 用户态'; l2 = '9 个控制台示例全部构建'; l3 = 'shell_selftest 43 / 43 通过'; l4 = 'LingoFuse 取回/上传 SHA-256 一致' },
+        @{ title = 'macOS x86_64'; tag = 'L2 编译级'; tc = '#FBBF24'; tb = '#78350F'; be = '#F59E0B';
+           l1 = 'FPC 3.3.1 交叉 + SDK 14.2'; l2 = 'clang / LLD 14 · 9 个示例链接通过'; l3 = 'Mach-O 64-bit x86_64'; l4 = '未运行 · 仅依赖 libSystem.B.dylib' },
+        @{ title = 'macOS arm64（Apple Silicon）'; tag = 'L2 编译级'; tc = '#FBBF24'; tb = '#78350F'; be = '#F59E0B';
+           l1 = 'FPC 3.3.1 交叉 + SDK 14.2'; l2 = 'clang / LLD 14 · 9 个示例链接通过'; l3 = 'Mach-O 64-bit arm64'; l4 = '未运行 · 仅依赖 libSystem.B.dylib' },
+        @{ title = 'FreeBSD x64'; tag = 'L2 编译级'; tc = '#FBBF24'; tb = '#78350F'; be = '#F59E0B';
+           l1 = 'FPC 3.3.1 交叉 + clang / LLD 14'; l2 = '9 个示例链接通过'; l3 = 'FreeBSD 15.0 ELF 64-bit'; l4 = '未运行 · libz_ipc.so 未构建' }
+    )
+
+    $cw = 466; $ch = 212; $gapX = 22; $gapY = 24; $x0 = 70; $y0 = 238
+    for ($i = 0; $i -lt $cards.Count; $i++) {
+        $c = $cards[$i]
+        $col = $i % 3; $row = [int][math]::Floor($i / 3)
+        $x = $x0 + $col * ($cw + $gapX); $y = $y0 + $row * ($ch + $gapY)
+        Fill-Round $x $y $cw $ch 20 '#0F172A' 232 $c.be 210 1.6
+        Fill-Round $x $y 8 $ch 4 $c.be 235 '' 0 0
+        Draw-Text $c.title ($x + 26) ($y + 16) 25 '#F8FAFC' $true 'left' ($cw - 150)
+        $tw = Get-TextWidth $c.tag 14 $true
+        Fill-Round ($x + $cw - $tw - 58) ($y + 18) ($tw + 38) 30 15 $c.tb 235 $c.be 220 1.2
+        Draw-Text $c.tag ($x + $cw - 32 - $tw) ($y + 24) 14 $c.tc $true
+        $ly = $y + 68
+        Draw-Text $c.l1 ($x + 26) $ly 16.5 '#CBD5E1' $false 'left' ($cw - 52)
+        Draw-Text $c.l2 ($x + 26) ($ly + 32) 16.5 '#CBD5E1' $false 'left' ($cw - 52)
+        Draw-Text $c.l3 ($x + 26) ($ly + 66) 17 '#E0F2FE' $true 'left' ($cw - 52)
+        Draw-Text $c.l4 ($x + 26) ($ly + 100) 15.5 '#94A3B8' $false 'left' ($cw - 52)
+    }
+
+    # --- evidence strip ---
+    $sy = 722; $sh = 128
+    $stats = @(
+        @{ x = 70;   num = '43 / 43'; numc = '#34D399'; title = 'shell_selftest 全部通过'; sub = 'Windows x64 · Linux x86_64 原生 · Linux ARM64（QEMU）'; edge = '#10B981' },
+        @{ x = 567;  num = '9 / 9';   numc = '#38BDF8'; title = '控制台示例全部构建'; sub = '6 个目标（macOS 双架构与 FreeBSD x64 为 L2 链接）'; edge = '#38BDF8' },
+        @{ x = 1064; num = '3 处';    numc = '#C084FC'; title = '跨平台缺陷修复'; sub = 'cd 单引号 · libz_ipc.so 同目录加载 · signalhandler'; edge = '#A855F7' }
+    )
+    foreach ($s in $stats) {
+        Fill-Round $s.x $sy $cw $sh 20 '#0F172A' 228 $s.edge 200 1.4
+        Draw-Text $s.num ($s.x + 24) ($sy + 12) 40 $s.numc $true 'left' 200
+        Draw-Text $s.title ($s.x + 196) ($sy + 22) 20 '#F1F5F9' $true 'left' ($cw - 220)
+        Draw-Text $s.sub ($s.x + 24) ($sy + 84) 15 '#94A3B8' $false 'left' ($cw - 48)
+    }
+
+    $by = 886
+    Fill-Round 70 $by 1460 82 18 '#0B1220' 228 '#334155' 220 1.3
+    $w1 = Draw-Chip 'L1' 92 ($by + 23) 36 '#064E3B' 235 '#10B981' '#A7F3D0' 15 $true
+    Draw-Text 'Windows x64、Linux x86_64 原生；Linux ARM64 · QEMU 仿真' (92 + $w1 + 14) ($by + 27) 15.5 '#E2E8F0' $false 'left' 400
+    $w2 = Draw-Chip 'L2' 584 ($by + 23) 36 '#78350F' 235 '#F59E0B' '#FDE68A' 15 $true
+    Draw-Text 'macOS x86_64 / arm64、FreeBSD x64 · 仅编译链接' (584 + $w2 + 14) ($by + 27) 15.5 '#E2E8F0' $false 'left' 330
+    $w3 = Draw-Chip '修复' 990 ($by + 23) 36 '#164E63' 235 '#22D3EE' '#CFFAFE' 15 $true
+    Draw-Text 'cd 单引号 · libz_ipc.so 同目录加载 · signalhandler' (990 + $w3 + 14) ($by + 15) 15.5 '#E2E8F0' $false 'left' 440
+    Draw-Text 'Windows 回归构建通过 · shell_selftest 43 / 43' (990 + $w3 + 14) ($by + 43) 15.5 '#CBD5E1' $false 'left' 440
+
+    Save-Canvas $bmp 'cross-platform-matrix.png'
+}
+
 New-ArchitectureDiagram
 New-RepoStructureDiagram
 New-RemoteFlowDiagram
+New-CrossPlatformDiagram
 Write-Host 'diagrams done.'

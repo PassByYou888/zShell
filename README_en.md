@@ -167,6 +167,8 @@ See `demos/README.md` (Chinese) and `demos/README_en.md` for details.
 
 Cross-platform results (2026-12-26; levels: L1 run-verified, L2 compile-and-link verified, L3 untested; full report in [docs/cross-platform-testing.md](docs/cross-platform-testing.md)):
 
+![zShell cross-platform test matrix: six targets, all nine console demos build](docs/diagrams/cross-platform-matrix.png)
+
 - Linux x86_64 (L1, native FPC 3.2.2): all nine console demos build; `shell_selftest` reports `pass=43 fail=0`; `shell_cli -c "echo cli-works && uname -s"` prints `cli-works` and `Linux`; `agent_tool_demo` exits 0 with 49 lines; cross-process zIPC and ZNetV2 ping / exec / wrong-token rejection pass; LingoFuse over TCP loopback completes ping, remote command writing a file, `--fetch` and `--upload` with identical SHA-256 on both sides, and rejects a wrong password with exit code 1.
 - Linux ARM64 (L1, cross-compiled with FPC 3.3.1 and run under QEMU 6.2.0 user-mode emulation, not physical hardware): all nine console demos build; `shell_selftest` reports `pass=43 fail=0`; `shell_cli` and `agent_tool_demo` pass; LingoFuse between two QEMU ARM64 processes completes ping, remote command, fetch and upload with matching SHA-256, and rejects a wrong password.
 - macOS x86_64 and macOS arm64 / Apple Silicon (L2, cross-compiled with FPC 3.3.1, macOS SDK 14.2 and clang/LLD 14): all nine console demos compile and link; products are `Mach-O 64-bit x86_64 executable` and `Mach-O 64-bit arm64 executable`, depending only on `libSystem.B.dylib`; not executed on macOS.
