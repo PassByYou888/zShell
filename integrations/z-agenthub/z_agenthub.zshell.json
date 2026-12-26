@@ -1,0 +1,318 @@
+{
+  "version": 1,
+  "workspace": ".",
+  "agent": {
+    "provider": "local",
+    "model": "",
+    "profile": "general",
+    "permission_mode": "standard",
+    "max_steps": 8,
+    "max_tool_calls": 30,
+    "parallel_tool_calls": true,
+    "max_parallel_tool_calls": 4,
+    "max_history_chars": 180000,
+    "enable_tools": true
+  },
+  "context": {
+    "rules": [
+      "Z-AGENTHUB.md",
+      "AGENTS.md"
+    ],
+    "memory_file": ".z_agenthub/memory.jsonl",
+    "plan_file": ".z_agenthub/plan.json",
+    "audit_file": ".z_agenthub/audit.jsonl"
+  },
+  "security": {
+    "allow_outside_workspace": false,
+    "command_mode": "allowlist",
+    "command_allowlist": [
+      "git",
+      "python"
+    ],
+    "approval_rules": [
+      {
+        "tool": "write_text_file",
+        "path_prefix": "docs/",
+        "action": "allow"
+      }
+    ],
+    "execution": {
+      "isolation": true,
+      "inherit_env": false,
+      "env_allowlist": [
+        "PATH",
+        "SYSTEMROOT",
+        "WINDIR",
+        "TEMP",
+        "TMP",
+        "HOME",
+        "USERPROFILE"
+      ],
+      "env_deny_patterns": [
+        ".*(KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL|AUTH).*"
+      ],
+      "env": {}
+    },
+    "checkpoints": {
+      "enabled": true,
+      "dir": ".z_agenthub/checkpoints",
+      "max_entries": 50,
+      "auto_restore_on_failure": true
+    },
+    "secrets": {
+      "allow_env": true,
+      "allow_file": true
+    }
+  },
+  "orchestration": {
+    "enabled": true,
+    "auto_start_triggers": false,
+    "tasks_dir": ".z_agenthub/tasks",
+    "audit_file": ".z_agenthub/orchestration.jsonl",
+    "trigger_state_file": ".z_agenthub/triggers.json",
+    "sessions_dir": ".z_agenthub/sessions",
+    "max_parallel_tasks": 4,
+    "max_parallel_nodes": 4,
+    "subagents": {
+      "researcher": {
+        "description": "负责资料整理与多步检索的子智能体",
+        "profile": "general",
+        "max_steps": 10
+      }
+    },
+    "workflows": {
+      "research_brief": {
+        "description": "先研究再汇总的两步工作流",
+        "nodes": [
+          {
+            "id": "research",
+            "type": "agent",
+            "prompt": "请分析下面的主题并给出关键要点：{{input}}"
+          },
+          {
+            "id": "summary",
+            "type": "agent",
+            "depends_on": [
+              "research"
+            ],
+            "prompt": "基于以下研究结果写一份简短摘要：{{nodes.research.answer}}"
+          }
+        ],
+        "output": "{{nodes.summary.answer}}"
+      }
+    },
+    "triggers": [
+      {
+        "id": "hourly_brief",
+        "type": "interval",
+        "enabled": false,
+        "every_seconds": 3600,
+        "action": {
+          "workflow": "research_brief",
+          "input": "最近的 AI 工程进展"
+        }
+      },
+      {
+        "id": "on_error_event",
+        "type": "event",
+        "enabled": false,
+        "event": "task.failed",
+        "action": {
+          "prompt": "请检查失败任务：{{payload}}"
+        }
+      }
+    ]
+  },
+  "deployment": {
+    "host": "127.0.0.1",
+    "port": 19251,
+    "auth": {
+      "enabled": true,
+      "tokens": [
+        {
+          "token": "zah-demo-token",
+          "user": "admin",
+          "role": "admin",
+          "tenant": "default"
+        }
+      ]
+    },
+    "tenants": {}
+  },
+  "evaluation": {
+    "enabled": true,
+    "trace_file": ".z_agenthub/traces.jsonl",
+    "report_dir": ".z_agenthub/reports",
+    "benchmark_file": "benchmarks/hub_smoke.json",
+    "pricing": {
+      "default": {
+        "prompt_per_1k": 0.0,
+        "completion_per_1k": 0.0
+      }
+    },
+    "gate": {
+      "min_success_rate": 1.0,
+      "max_failures": 0,
+      "max_avg_duration_ms": 60000,
+      "max_cost_usd": 0.0,
+      "no_regressions": true
+    }
+  },
+  "sources": {
+    "builtin": {
+      "enabled": true,
+      "allow_write": true,
+      "allow_python": false,
+      "allow_shell": false
+    },
+    "lingofuse": {
+      "enabled": false,
+      "mode": "auto",
+      "endpoint": "ipc:agent",
+      "language": "generic",
+      "risk": "read",
+      "timeout_ms": 5000
+    },
+    "mcp_servers": [
+      {
+        "id": "zshell",
+        "language": "pascal",
+        "transport": "http",
+        "url": "http://127.0.0.1:19911/mcp",
+        "headers": {
+          "Authorization": "Bearer mcp-demo-token"
+        },
+        "risk": "execute",
+        "timeout_s": 90
+      }
+    ]
+  },
+  "gpu": {
+    "enabled": false,
+    "image_backend_url": "",
+    "image_model": "sdxl-turbo",
+    "image_steps": 2,
+    "image_cfg_scale": 1.0,
+    "image_sampler": "euler_a",
+    "image_timeout_s": 600,
+    "vision_backend_url": "",
+    "vision_model": "qwen3-vl-4b-instruct",
+    "vision_timeout_s": 300,
+    "output_dir": ".z_agenthub/gpu-output"
+  },
+  "rag": {
+    "enabled": false,
+    "store_dir": ".z_agenthub/rag",
+    "embed_backend_url": "",
+    "embed_model": "text-embedding-nomic-embed-text-v1.5",
+    "embed_mode": "auto",
+    "embed_timeout_s": 120,
+    "embed_batch_size": 16,
+    "chunk_size": 800,
+    "chunk_overlap": 120,
+    "top_k": 5,
+    "alpha": 0.65,
+    "hybrid": true,
+    "max_context_chars": 6000,
+    "allow_outside_workspace": false,
+    "use_markitdown": true,
+    "weaver": {
+      "upload_max_bytes": 16777216,
+      "wiki_enabled": false,
+      "wiki_base_url": "",
+      "wiki_token": "",
+      "wiki_timeout_s": 10,
+      "wiki_category": "z-agenthub"
+    }
+  },
+  "search": {
+    "enabled": false,
+    "store_dir": ".z_agenthub/search",
+    "default_engines": [
+      "bing",
+      "so360",
+      "quark"
+    ],
+    "disabled_plugins": [],
+    "timeout_s": 20,
+    "fetch_timeout_s": 20,
+    "max_results_per_engine": 10,
+    "fetch_top_n": 4,
+    "max_page_bytes": 1500000,
+    "max_chars_per_page": 6000,
+    "min_chars": 120,
+    "max_variants": 3,
+    "chunk_size": 700,
+    "chunk_overlap": 80,
+    "user_agent": "",
+    "allow_private_net": false,
+    "baidu_cookie": "",
+    "github_token": "",
+    "bing_host": "www.bing.com",
+    "bing_market": "",
+    "magnet_fetch_details": 3,
+    "magnet_mirrors": [
+      {
+        "name": "bt4g",
+        "url": "https://bt4gprx.com/search?q={q}"
+      },
+      {
+        "name": "btdig",
+        "url": "https://btdig.com/search?q={q}"
+      },
+      {
+        "name": "solidtorrents",
+        "url": "https://solidtorrents.to/search?q={q}"
+      }
+    ],
+    "llm": {
+      "base_url": "",
+      "model": "",
+      "api_key": "",
+      "timeout_s": 180
+    },
+    "embed": {
+      "base_url": "",
+      "model": "text-embedding-nomic-embed-text-v1.5",
+      "timeout_s": 60,
+      "weight": 0.3
+    },
+    "max_answer_tokens": 700
+  },
+  "llama": {
+    "enabled": false,
+    "binary": "",
+    "binary_candidates": [],
+    "model_dirs": [],
+    "host": "127.0.0.1",
+    "port": 18080,
+    "api_key": "",
+    "default_model": "",
+    "profile": "balanced",
+    "profiles": {
+      "my-low-vram": {
+        "ctx_size": 4096,
+        "cache_type_k": "q8_0",
+        "cache_type_v": "q8_0"
+      }
+    },
+    "models": {
+      "qwen3-4b": {
+        "model": "models/qwen3-4b-instruct-q8_0.gguf",
+        "profile": "cpu-only",
+        "args": {
+          "ctx_size": 4096,
+          "threads": 8
+        }
+      }
+    },
+    "extra_args": [],
+    "env": {},
+    "path_env": [],
+    "log_dir": ".z_agenthub/llama",
+    "startup_timeout_s": 120,
+    "stop_timeout_s": 8,
+    "auto_restart": false,
+    "watch_interval_s": 5
+  }
+}
