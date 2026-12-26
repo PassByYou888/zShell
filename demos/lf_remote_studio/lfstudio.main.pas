@@ -31,10 +31,18 @@ SOFTWARE.
 // CLI switches (used by --smoke / screenshot automation):
 //   --smoke            run the built-in self test, write --log=<path>, exit
 //   --log=<path>       smoke log path (default: next to the exe)
-//   --auto             start the local node, connect, run --preset=N, preview
+//   --auto             start the local node, connect, run --preset=N, preview;
+//                      also start the embedded MCP gateway and (if a Hub is
+//                      reachable) call Z-AgentHub /mcp
 //   --preset=N         preset index for --auto (default 2 = remote render PNG)
 //   --shot=<path>      save a client-area PNG (after --auto when given)
 //   --theme=light|dark initial theme override (not persisted to the ini file)
+//   --mcp-port=N       embedded MCP HTTP port for --auto (default 19911)
+//   --mcp-token=T      Bearer token for the embedded MCP gateway
+//   --hub-url=URL      Z-AgentHub MCP endpoint, e.g. http://127.0.0.1:19251/mcp
+//   --hub-token=T      Z-AgentHub Bearer token
+//   --hub-cmd=CMD      command executed through Z-AgentHub in --auto mode
+//   --hub-wait-ms=N    how long --auto waits for the Hub to come up (default 25000)
 
 {$mode objfpc}{$H+}
 {$codepage utf8}
@@ -46,7 +54,7 @@ uses
   ComCtrls,
   {$IFDEF MSWINDOWS}Windows,{$ENDIF}
   Z.Core, Z.Status, Z.Shell.Protocol, Z.Shell.Session,
-  Z.Shell.Service, Z.Shell.LingoFuse, LFStudio.Theme;
+  Z.Shell.Service, Z.Shell.LingoFuse, Z.Shell.MCP, LFStudio.Theme;
 
 type
   TFormLFStudio = class(TForm)
@@ -99,6 +107,27 @@ type
     BtnFetch: TButton;
     ImgPreview: TImage;
     LblArtifactInfo: TLabel;
+    PnlMcp: TPanel;
+    LblMcpTitle: TLabel;
+    LblMcpHint: TLabel;
+    LblMcpPortCaption: TLabel;
+    EdtMcpPort: TEdit;
+    LblMcpTokenCaption: TLabel;
+    EdtMcpToken: TEdit;
+    BtnMcpStart: TButton;
+    BtnMcpStop: TButton;
+    LblMcpGatewayState: TLabel;
+    LblHubUrlCaption: TLabel;
+    EdtHubUrl: TEdit;
+    LblHubTokenCaption: TLabel;
+    EdtHubToken: TEdit;
+    LblHubCmdCaption: TLabel;
+    EdtHubCmd: TEdit;
+    BtnHubTools: TButton;
+    BtnHubRun: TButton;
+    LblMcpState: TLabel;
+    LblMcpLogCaption: TLabel;
+    MemoMcp: TMemo;
     PnlStatus: TPanel;
     LblStatus: TLabel;
     TimerSmoke: TTimer;
@@ -116,11 +145,18 @@ type
     procedure BtnRunClick(Sender: TObject);
     procedure BtnClearClick(Sender: TObject);
     procedure BtnFetchClick(Sender: TObject);
+    procedure BtnMcpStartClick(Sender: TObject);
+    procedure BtnMcpStopClick(Sender: TObject);
+    procedure BtnHubToolsClick(Sender: TObject);
+    procedure BtnHubRunClick(Sender: TObject);
     procedure TimerSmokeTimer(Sender: TObject);
   private
     FService: TShellService;
     FLFServer: TShellLFServer;
     FLFClient: TShellLFClient;
+    FMcpCore: TShellMCPCore;
+    FMcpServer: TShellMCPHttpServer;
+    FHubWaitMS: Integer;
     FSessionID: string;
     FSessionOpened: Boolean;
     FLight: Boolean;
@@ -147,8 +183,18 @@ type
     function FetchAndPreview(const RemotePath: string; out Info: string): Boolean;
     procedure UpdateServerUI;
     procedure UpdateClientUI;
+    procedure UpdateMcpUI;
     procedure DoPing;
     procedure DoRunCommand;
+    procedure AppendMcpLog(const S: string);
+    function StartMcpGateway: Boolean;
+    procedure StopMcpGateway;
+    function HubListTools(out Count: Integer; AWriteLog: Boolean): Boolean;
+    function HubCallTool(const AToolName, ACommand: string;
+      out AInner: TShellJson; out AError: string): Boolean;
+    function DoHubToolsList: Boolean;
+    function DoHubExec(const ACmd: string): Boolean;
+    procedure DoAutoMcp;
     procedure DoAutoRun;
     procedure RunSmoke;
     procedure CaptureClient(const APath: string);
@@ -228,6 +274,9 @@ begin
   FService := TShellService.Create('lf-remote-studio');
   FLFServer := nil;
   FLFClient := nil;
+  FMcpCore := nil;
+  FMcpServer := nil;
+  FHubWaitMS := 25000;
   FAutoPreset := 2;
   FAutoStep := 0;
   FPreviewExt := '.png';
@@ -258,7 +307,19 @@ begin
           ThemeSet := True;
         end
       else if Pos('--session=', Arg) = 1 then
-        FSessionID := Copy(Arg, 11, MaxInt);
+        FSessionID := Copy(Arg, 11, MaxInt)
+      else if Pos('--mcp-port=', Arg) = 1 then
+        EdtMcpPort.Text := Copy(Arg, 12, MaxInt)
+      else if Pos('--mcp-token=', Arg) = 1 then
+        EdtMcpToken.Text := Copy(Arg, 13, MaxInt)
+      else if Pos('--hub-url=', Arg) = 1 then
+        EdtHubUrl.Text := Copy(Arg, 11, MaxInt)
+      else if Pos('--hub-token=', Arg) = 1 then
+        EdtHubToken.Text := Copy(Arg, 13, MaxInt)
+      else if Pos('--hub-cmd=', Arg) = 1 then
+        EdtHubCmd.Text := Copy(Arg, 11, MaxInt)
+      else if Pos('--hub-wait-ms=', Arg) = 1 then
+        FHubWaitMS := StrToIntDef(Copy(Arg, 15, MaxInt), 25000);
     end;
 
   if ThemeSet then
@@ -274,13 +335,15 @@ begin
   ApplyTheme;
   UpdateServerUI;
   UpdateClientUI;
-  SetStatus('就绪 · 先启动本机节点（或连接远程节点），再远程执行命令并取回产物');
+  UpdateMcpUI;
+  SetStatus('就绪 · 先启动本机节点（或连接远程节点），再远程执行命令、取回产物，或启动 MCP 网关接入 Z-AgentHub');
   TraceMsg('FormCreate done');
 end;
 
 procedure TFormLFStudio.FormDestroy(Sender: TObject);
 begin
   TimerSmoke.Enabled := False;
+  StopMcpGateway;
   if FLFClient <> nil then
     begin
       try
@@ -371,6 +434,7 @@ begin
   PnlClient.Color := GLFPalette.Surface;
   PnlJob.Color := GLFPalette.Surface;
   PnlArtifact.Color := GLFPalette.Surface;
+  PnlMcp.Color := GLFPalette.Surface;
 
   Tone(LblBrand, GLFPalette.Accent);
   Tone(LblSubtitle, GLFPalette.Muted);
@@ -379,9 +443,22 @@ begin
   Tone(LblClientTitle, GLFPalette.Text);
   Tone(LblJobTitle, GLFPalette.Text);
   Tone(LblArtifactTitle, GLFPalette.Text);
+  Tone(LblMcpTitle, GLFPalette.Text);
   Tone(LblServerHint, GLFPalette.Muted);
   Tone(LblClientHint, GLFPalette.Muted);
   Tone(LblArtifactHint, GLFPalette.Muted);
+  Tone(LblMcpHint, GLFPalette.Muted);
+  Tone(LblMcpPortCaption, GLFPalette.Muted);
+  Tone(LblMcpTokenCaption, GLFPalette.Muted);
+  Tone(LblHubUrlCaption, GLFPalette.Muted);
+  Tone(LblHubTokenCaption, GLFPalette.Muted);
+  Tone(LblHubCmdCaption, GLFPalette.Muted);
+  Tone(LblMcpLogCaption, GLFPalette.Muted);
+  Tone(LblMcpState, GLFPalette.Muted);
+  if (FMcpServer <> nil) and FMcpServer.Started then
+    Tone(LblMcpGatewayState, GLFPalette.Success)
+  else
+    Tone(LblMcpGatewayState, GLFPalette.Muted);
   Tone(LblListenCaption, GLFPalette.Muted);
   Tone(LblServerAppCaption, GLFPalette.Muted);
   Tone(LblServerPwdCaption, GLFPalette.Muted);
@@ -411,11 +488,18 @@ begin
   StyleInput(EdtClientPassword);
   StyleInput(EdtCmd);
   StyleInput(EdtRemoteFile);
+  StyleInput(EdtMcpPort);
+  StyleInput(EdtMcpToken);
+  StyleInput(EdtHubUrl);
+  StyleInput(EdtHubToken);
+  StyleInput(EdtHubCmd);
 
   CmbPreset.Color := GLFPalette.InputBg;
   CmbPreset.Font.Color := GLFPalette.Text;
   MemoOutput.Color := GLFPalette.InputBg;
   MemoOutput.Font.Color := GLFPalette.Text;
+  MemoMcp.Color := GLFPalette.InputBg;
+  MemoMcp.Font.Color := GLFPalette.Text;
   ImgPreview.Transparent := True;
   PnlStatus.Color := GLFPalette.SurfaceAlt;
   Tone(LblStatus, GLFPalette.StatusText);
@@ -525,7 +609,9 @@ end;
 
 procedure TFormLFStudio.BtnStopServerClick(Sender: TObject);
 begin
+  StopMcpGateway;
   DisconnectClient;
+  UpdateMcpUI;
   if FLFServer <> nil then
     FLFServer.Stop;
   UpdateServerUI;
@@ -535,6 +621,7 @@ end;
 
 procedure TFormLFStudio.RecreateClient;
 begin
+  StopMcpGateway;
   if FLFClient <> nil then
     begin
       try
@@ -549,6 +636,7 @@ end;
 
 procedure TFormLFStudio.DisconnectClient;
 begin
+  StopMcpGateway;
   if FLFClient <> nil then
     begin
       try
@@ -891,6 +979,463 @@ begin
     end;
 end;
 
+procedure TFormLFStudio.UpdateMcpUI;
+var
+  Running: Boolean;
+begin
+  Running := (FMcpServer <> nil) and FMcpServer.Started;
+  BtnMcpStart.Enabled := not Running;
+  BtnMcpStop.Enabled := Running;
+  EdtMcpPort.Enabled := not Running;
+  EdtMcpToken.Enabled := not Running;
+  if Running then
+    begin
+      LblMcpGatewayState.Caption := Format('运行中 :%d · token=%s',
+        [FMcpServer.Port, IfThenStr(Trim(FMcpServer.Token) <> '', 'True', 'False')]);
+      Tone(LblMcpGatewayState, GLFPalette.Success);
+    end
+  else
+    begin
+      LblMcpGatewayState.Caption := '网关未启动';
+      Tone(LblMcpGatewayState, GLFPalette.Muted);
+    end;
+end;
+
+procedure TFormLFStudio.AppendMcpLog(const S: string);
+begin
+  MemoMcp.Lines.Add(S);
+  MemoMcp.SelStart := Length(MemoMcp.Text);
+  MemoMcp.SelLength := 0;
+  MemoMcp.ScrollBy(0, MemoMcp.Lines.Count);
+end;
+
+procedure TFormLFStudio.StopMcpGateway;
+begin
+  if FMcpServer <> nil then
+    begin
+      try
+        FMcpServer.Stop;
+      except
+      end;
+      FreeAndNil(FMcpServer);
+    end;
+  FreeAndNil(FMcpCore);
+end;
+
+function TFormLFStudio.StartMcpGateway: Boolean;
+var
+  PortNum: Integer;
+  Addr, Err: string;
+  NewServer: TShellMCPHttpServer;
+begin
+  Result := True;
+  if (FMcpServer <> nil) and FMcpServer.Started then
+    begin
+      UpdateMcpUI;
+      Exit;
+    end;
+  if not EnsureConnected then
+    begin
+      Tone(LblMcpState, GLFPalette.Danger);
+      LblMcpState.Caption := '状态：未连接远程节点';
+      AppendMcpLog('[gateway] start failed: LF client not connected');
+      Result := False;
+      Exit;
+    end;
+  if not EnsureSession then
+    begin
+      Tone(LblMcpState, GLFPalette.Danger);
+      LblMcpState.Caption := '状态：打开远程会话失败';
+      Result := False;
+      Exit;
+    end;
+  StopMcpGateway;
+  PortNum := StrToIntDef(Trim(EdtMcpPort.Text), 19911);
+  if (PortNum <= 0) or (PortNum > 65535) then
+    begin
+      Tone(LblMcpState, GLFPalette.Danger);
+      LblMcpState.Caption := '状态：MCP 端口无效';
+      AppendMcpLog('[gateway] invalid port: ' + Trim(EdtMcpPort.Text));
+      Result := False;
+      Exit;
+    end;
+  FMcpCore := TShellMCPCore.Create(FLFClient, C_ZSHELL_MCP_SERVER_DEFAULT, FSessionID,
+    ExtractFileDir(ParamStr(0)), IncludeTrailingPathDelimiter(GetTempDir),
+    Trim(EdtClientApp.Text));
+  Addr := '127.0.0.1:' + IntToStr(PortNum);
+  NewServer := TShellMCPHttpServer.Create(FMcpCore, Addr, C_ZSHELL_MCP_HTTP_PATH,
+    Trim(EdtMcpToken.Text));
+  if not NewServer.Start then
+    begin
+      Err := NewServer.LastError;
+      NewServer.Free;
+      FreeAndNil(FMcpCore);
+      Tone(LblMcpState, GLFPalette.Danger);
+      LblMcpState.Caption := '状态：MCP 网关启动失败';
+      AppendMcpLog('[gateway] start failed: ' + Err);
+      Result := False;
+      Exit;
+    end;
+  FMcpServer := NewServer;
+  UpdateMcpUI;
+  Tone(LblMcpState, GLFPalette.Success);
+  LblMcpState.Caption := Format('状态：MCP 网关运行中 · :%d/mcp', [PortNum]);
+  AppendMcpLog(Format('[gateway] http://127.0.0.1:%d/mcp · tools=6 · token=%s',
+    [PortNum, IfThenStr(Trim(EdtMcpToken.Text) <> '', 'on', 'off')]));
+end;
+
+function TFormLFStudio.HubListTools(out Count: Integer; AWriteLog: Boolean): Boolean;
+var
+  Req, Root, ResultNode, ToolsNode, Tool: TShellJson;
+  Body, RespBody, Err, ToolName, Line, ShortName: string;
+  Status, I: Integer;
+  SL: TStringList;
+begin
+  Result := False;
+  Count := 0;
+  SL := TStringList.Create;
+  try
+    Req := JsonObj;
+    try
+      Req.AddObjectItem('jsonrpc', jkString).StrVal := '2.0';
+      Req.AddObjectItem('id', jkNumber).NumVal := 1001;
+      Req.AddObjectItem('method', jkString).StrVal := 'tools/list';
+      Body := Req.AsJson;
+    finally
+      Req.Free;
+    end;
+    if not ShellMCPHttpPost(Trim(EdtHubUrl.Text), Trim(EdtHubToken.Text), Body,
+      Status, RespBody, Err, 20000) then
+      begin
+        if AWriteLog then
+          AppendMcpLog('[hub] tools/list HTTP error: ' + Err);
+        Exit;
+      end;
+    if not JsonParse(RespBody, Root, Err) then
+      begin
+        if AWriteLog then
+          AppendMcpLog('[hub] tools/list invalid JSON: ' + Err);
+        Exit;
+      end;
+    try
+      if Root.Find('error') <> nil then
+        begin
+          if AWriteLog then
+            AppendMcpLog('[hub] tools/list JSON-RPC error: ' +
+              Root.Find('error').GetString('message', ''));
+          Exit;
+        end;
+      ResultNode := Root.Find('result');
+      if ResultNode = nil then
+        Exit;
+      ToolsNode := ResultNode.Find('tools');
+      if ToolsNode = nil then
+        Exit;
+      for I := 0 to ToolsNode.Values.Count - 1 do
+        begin
+          Tool := TShellJson(ToolsNode.Values[I]);
+          ToolName := Tool.GetString('name', '');
+          if Pos('mcp__zshell__', ToolName) = 1 then
+            begin
+              Inc(Count);
+              SL.Add(ToolName);
+            end;
+        end;
+      if AWriteLog then
+        begin
+          AppendMcpLog(Format('[hub] POST /mcp tools/list · zshell tools=%d', [Count]));
+          Line := '';
+          for I := 0 to SL.Count - 1 do
+            begin
+              ShortName := SL[I];
+              if Pos('mcp__zshell__', ShortName) = 1 then
+                Delete(ShortName, 1, Length('mcp__zshell__'));
+              if Pos('zshell_', ShortName) = 1 then
+                Delete(ShortName, 1, Length('zshell_'));
+              if (I mod 3) = 0 then
+                Line := '  · ' + ShortName
+              else
+                Line := Line + ' / ' + ShortName;
+              if ((I mod 3) = 2) or (I = SL.Count - 1) then
+                begin
+                  AppendMcpLog(Line);
+                  Line := '';
+                end;
+            end;
+        end;
+      Result := Status = 200;
+    finally
+      Root.Free;
+    end;
+  finally
+    SL.Free;
+  end;
+end;
+
+function TFormLFStudio.DoHubToolsList: Boolean;
+var
+  Count: Integer;
+begin
+  Result := False;
+  Screen.Cursor := crHourGlass;
+  try
+    Result := HubListTools(Count, True) and (Count > 0);
+  finally
+    Screen.Cursor := crDefault;
+  end;
+  if Result then
+    begin
+      Tone(LblMcpState, GLFPalette.Success);
+      LblMcpState.Caption := Format('状态：Z-AgentHub 已连通 · %d 个 MCP 工具', [Count]);
+      SetStatus(Format('Z-AgentHub MCP 连通：发现 mcp__zshell__* 工具 %d 个', [Count]));
+    end
+  else
+    begin
+      Tone(LblMcpState, GLFPalette.Danger);
+      LblMcpState.Caption := '状态：Z-AgentHub 调用失败';
+      SetStatus('Z-AgentHub 调用失败，请确认 Hub 已启动且 token 正确');
+    end;
+end;
+
+function TFormLFStudio.HubCallTool(const AToolName, ACommand: string;
+  out AInner: TShellJson; out AError: string): Boolean;
+var
+  Req, Params, Args, Root, ResNode, ContentNode, Outer, Inner: TShellJson;
+  Body, OuterText, InnerText, RespBody, Err, Err2: string;
+  Status: Integer;
+  OuterOk: Boolean;
+begin
+  Result := False;
+  AInner := nil;
+  AError := '';
+  Req := JsonObj;
+  try
+    Req.AddObjectItem('jsonrpc', jkString).StrVal := '2.0';
+    Req.AddObjectItem('id', jkNumber).NumVal := 1002;
+    Req.AddObjectItem('method', jkString).StrVal := 'tools/call';
+    Params := Req.AddObjectItem('params', jkObject);
+    Params.AddObjectItem('name', jkString).StrVal := AToolName;
+    Args := Params.AddObjectItem('arguments', jkObject);
+    if ACommand <> '' then
+      begin
+        Args.AddObjectItem('command', jkString).StrVal := ACommand;
+        Args.AddObjectItem('timeout_s', jkNumber).NumVal := 30;
+      end;
+    Body := Req.AsJson;
+  finally
+    Req.Free;
+  end;
+  if not ShellMCPHttpPost(Trim(EdtHubUrl.Text), Trim(EdtHubToken.Text), Body,
+    Status, RespBody, Err, 90000) then
+    begin
+      AError := 'HTTP ' + Err;
+      Exit;
+    end;
+  if not JsonParse(RespBody, Root, Err) then
+    begin
+      AError := 'invalid JSON: ' + Err;
+      Exit;
+    end;
+  try
+    if Root.Find('error') <> nil then
+      begin
+        AError := 'JSON-RPC error: ' + Root.Find('error').GetString('message', '');
+        Exit;
+      end;
+    ResNode := Root.Find('result');
+    if ResNode = nil then
+      begin
+        AError := 'missing result';
+        Exit;
+      end;
+    if ResNode.GetBool('isError', False) then
+      begin
+        AError := 'tool isError';
+        Exit;
+      end;
+    ContentNode := ResNode.Find('content');
+    if (ContentNode = nil) or (ContentNode.Values.Count = 0) then
+      begin
+        AError := 'empty content';
+        Exit;
+      end;
+    OuterText := TShellJson(ContentNode.Values[0]).GetString('text', '');
+    if Trim(OuterText) = '' then
+      begin
+        AError := 'empty text';
+        Exit;
+      end;
+    if JsonParse(OuterText, Outer, Err) then
+      begin
+        try
+          OuterOk := Outer.GetBool('ok', False);
+          InnerText := Outer.GetString('result', '');
+          if Trim(InnerText) = '' then
+            InnerText := Outer.GetString('error', '');
+        finally
+          Outer.Free;
+        end;
+        if OuterOk and (Trim(InnerText) <> '') then
+          begin
+            if JsonParse(InnerText, Inner, Err2) then
+              begin
+                AInner := Inner;
+                Result := True;
+                Exit;
+              end;
+          end
+        else
+          begin
+            AError := InnerText;
+            Exit;
+          end;
+      end;
+    if JsonParse(OuterText, Inner, Err2) then
+      begin
+        AInner := Inner;
+        Result := True;
+        Exit;
+      end;
+    AError := OuterText;
+  finally
+    Root.Free;
+  end;
+end;
+
+function TFormLFStudio.DoHubExec(const ACmd: string): Boolean;
+var
+  Inner: TShellJson;
+  ErrMsg, StdOut: string;
+  ExitCode: Int64;
+  InnerOk: Boolean;
+begin
+  Result := False;
+  if Trim(ACmd) = '' then
+    begin
+      SetStatus('请输入经 Z-AgentHub 远程执行的命令');
+      Exit;
+    end;
+  if not HubCallTool('mcp__zshell__zshell_exec', ACmd, Inner, ErrMsg) then
+    begin
+      AppendMcpLog('[hub] mcp__zshell__zshell_exec failed: ' + ErrMsg);
+      Tone(LblMcpState, GLFPalette.Danger);
+      LblMcpState.Caption := '状态：经 Hub 执行失败';
+      SetStatus('Z-AgentHub 执行失败：' + ErrMsg);
+      Exit;
+    end;
+  try
+    InnerOk := Inner.GetBool('ok', False);
+    ExitCode := Inner.GetInt('exit_code', -1);
+    StdOut := Trim(Inner.GetString('stdout', ''));
+    if Length(StdOut) > 32 then
+      StdOut := Copy(StdOut, 1, 32) + '...';
+    AppendMcpLog('$ ' + ACmd);
+    AppendMcpLog(Format('[hub] mcp__zshell__zshell_exec -> exit=%d ok=%s',
+      [ExitCode, IfThenStr(InnerOk, 'true', 'false')]));
+    if StdOut <> '' then
+      AppendMcpLog('  stdout: ' + StdOut);
+    Result := InnerOk and (ExitCode = 0);
+  finally
+    Inner.Free;
+  end;
+  if Result then
+    begin
+      Tone(LblMcpState, GLFPalette.Success);
+      LblMcpState.Caption := '状态：经 Z-AgentHub 执行成功 · exit=0';
+      SetStatus('Z-AgentHub → zShell → GPU 节点链路成功：' + ACmd);
+    end
+  else
+    begin
+      Tone(LblMcpState, GLFPalette.Warning);
+      LblMcpState.Caption := '状态：经 Hub 执行结束但退出码非 0';
+      SetStatus('Z-AgentHub 调用结束但未成功：' + ACmd);
+    end;
+end;
+
+procedure TFormLFStudio.DoAutoMcp;
+var
+  Count: Integer;
+  Ready, PingOk: Boolean;
+  Inner: TShellJson;
+  ErrMsg: string;
+  Deadline: TTimeTick;
+begin
+  if not StartMcpGateway then
+    Exit;
+  if Trim(EdtHubUrl.Text) = '' then
+    Exit;
+  MemoMcp.Lines.Clear;
+  Ready := False;
+  Deadline := GetTimeTick + TTimeTick(FHubWaitMS);
+  while GetTimeTick <= Deadline do
+    begin
+      if HubListTools(Count, False) then
+        begin
+          Ready := True;
+          Break;
+        end;
+      Sleep(250);
+      Application.ProcessMessages;
+    end;
+  if not Ready then
+    begin
+      AppendMcpLog('[hub] not reachable: ' + Trim(EdtHubUrl.Text));
+      Tone(LblMcpState, GLFPalette.Warning);
+      LblMcpState.Caption := '状态：网关已启动 · 等待 Z-AgentHub';
+      Exit;
+    end;
+  DoHubToolsList;
+  PingOk := False;
+  if HubCallTool('mcp__zshell__zshell_ping', '', Inner, ErrMsg) then
+    begin
+      try
+        PingOk := Inner.GetBool('ok', False);
+        AppendMcpLog(Format('[hub] mcp__zshell__zshell_ping -> ok=%s',
+          [IfThenStr(PingOk, 'true', 'false')]));
+      finally
+        Inner.Free;
+      end;
+    end
+  else
+    AppendMcpLog('[hub] ping failed: ' + ErrMsg);
+  DoHubExec(Trim(EdtHubCmd.Text));
+end;
+
+procedure TFormLFStudio.BtnMcpStartClick(Sender: TObject);
+begin
+  if StartMcpGateway then
+    SetStatus(Format('MCP 网关已启动：http://127.0.0.1:%d/mcp · 可在 Z-AgentHub 中注册为外部 MCP 服务',
+      [FMcpServer.Port]))
+  else
+    SetStatus('MCP 网关启动失败：' + LblMcpState.Caption);
+  UpdateMcpUI;
+end;
+
+procedure TFormLFStudio.BtnMcpStopClick(Sender: TObject);
+begin
+  StopMcpGateway;
+  UpdateMcpUI;
+  Tone(LblMcpState, GLFPalette.Muted);
+  LblMcpState.Caption := '状态：MCP 网关已停止';
+  AppendMcpLog('[gateway] stopped');
+  SetStatus('MCP 网关已停止');
+end;
+
+procedure TFormLFStudio.BtnHubToolsClick(Sender: TObject);
+begin
+  DoHubToolsList;
+end;
+
+procedure TFormLFStudio.BtnHubRunClick(Sender: TObject);
+begin
+  Screen.Cursor := crHourGlass;
+  try
+    DoHubExec(Trim(EdtHubCmd.Text));
+  finally
+    Screen.Cursor := crDefault;
+  end;
+end;
+
 procedure TFormLFStudio.DoAutoRun;
 var
   Info: string;
@@ -936,8 +1481,10 @@ begin
     end
   else
     SetStatus('自动演示完成：远程命令已执行');
+  DoAutoMcp;
   UpdateServerUI;
   UpdateClientUI;
+  UpdateMcpUI;
 end;
 
 procedure TFormLFStudio.CaptureClient(const APath: string);

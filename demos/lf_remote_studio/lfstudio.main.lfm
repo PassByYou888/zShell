@@ -1,9 +1,9 @@
 object FormLFStudio: TFormLFStudio
   Left = 60
   Top = 40
-  ClientHeight = 880
+  ClientHeight = 1020
   ClientWidth = 1240
-  Caption = 'zShell 远程执行工作室 · LingoFuse TCP'
+  Caption = 'zShell 远程执行工作室 · LingoFuse TCP + MCP'
   Color = clBtnFace
   Font.Charset = DEFAULT_CHARSET
   Font.Color = clWindowText
@@ -15,7 +15,7 @@ object FormLFStudio: TFormLFStudio
   OnCreate = FormCreate
   OnDestroy = FormDestroy
   OnShow = FormShow
-  Constraints.MinHeight = 800
+  Constraints.MinHeight = 960
   Constraints.MinWidth = 1160
   object PnlHeader: TPanel
     Left = 0
@@ -42,9 +42,9 @@ object FormLFStudio: TFormLFStudio
       AutoSize = False
       Left = 24
       Top = 44
-      Width = 680
+      Width = 706
       Height = 20
-      Caption = 'LingoFuse TCP 网格 · 智能体机（无 GPU）远程调用 GPU 节点执行命令，并把产物取回本机预览'
+      Caption = 'LingoFuse TCP 网格 + MCP API · 无 GPU 智能体机远程调用 GPU 节点执行命令、收发文件，并经 Z-AgentHub 调度'
       Font.Height = -14
       Font.Name = 'Microsoft YaHei UI'
       Font.Style = []
@@ -76,7 +76,7 @@ object FormLFStudio: TFormLFStudio
   end
   object PnlServer: TPanel
     Left = 20
-    Top = 92
+    Top = 88
     Width = 386
     Height = 310
     BevelOuter = bvNone
@@ -206,7 +206,7 @@ object FormLFStudio: TFormLFStudio
   end
   object PnlClient: TPanel
     Left = 422
-    Top = 92
+    Top = 88
     Width = 798
     Height = 310
     Anchors = [akTop, akLeft, akRight]
@@ -359,9 +359,9 @@ object FormLFStudio: TFormLFStudio
   end
   object PnlJob: TPanel
     Left = 20
-    Top = 416
+    Top = 408
     Width = 720
-    Height = 418
+    Height = 340
     Anchors = [akTop, akLeft, akBottom]
     BevelOuter = bvNone
     ParentBackground = False
@@ -369,9 +369,9 @@ object FormLFStudio: TFormLFStudio
     object LblJobTitle: TLabel
       AutoSize = False
       Left = 20
-      Top = 12
+      Top = 10
       Width = 420
-      Height = 28
+      Height = 26
       Caption = '③ 远程作业 · 发命令 → 取输出'
       Font.Height = -17
       Font.Name = 'Microsoft YaHei UI'
@@ -381,7 +381,7 @@ object FormLFStudio: TFormLFStudio
     object LblPresetCaption: TLabel
       AutoSize = False
       Left = 20
-      Top = 48
+      Top = 42
       Width = 420
       Height = 20
       Caption = '快捷示例（选择后自动填入命令）'
@@ -392,9 +392,9 @@ object FormLFStudio: TFormLFStudio
     end
     object CmbPreset: TComboBox
       Left = 20
-      Top = 70
+      Top = 62
       Width = 680
-      Height = 30
+      Height = 28
       Style = csDropDownList
       TabOrder = 0
       OnChange = CmbPresetChange
@@ -402,7 +402,7 @@ object FormLFStudio: TFormLFStudio
     object LblCmdCaption: TLabel
       AutoSize = False
       Left = 20
-      Top = 110
+      Top = 94
       Width = 620
       Height = 20
       Caption = '命令（由远程节点的系统 Shell 执行：Windows cmd.exe / Unix sh）'
@@ -413,9 +413,9 @@ object FormLFStudio: TFormLFStudio
     end
     object EdtCmd: TEdit
       Left = 20
-      Top = 132
+      Top = 114
       Width = 680
-      Height = 32
+      Height = 30
       Anchors = [akTop, akLeft, akRight]
       Font.Height = -16
       Font.Name = 'Consolas'
@@ -425,9 +425,9 @@ object FormLFStudio: TFormLFStudio
     end
     object BtnRun: TButton
       Left = 20
-      Top = 176
+      Top = 154
       Width = 150
-      Height = 40
+      Height = 36
       Caption = '远程执行'
       Font.Height = -16
       Font.Name = 'Microsoft YaHei UI'
@@ -438,9 +438,9 @@ object FormLFStudio: TFormLFStudio
     end
     object BtnClear: TButton
       Left = 182
-      Top = 176
+      Top = 154
       Width = 116
-      Height = 40
+      Height = 36
       Caption = '清空输出'
       TabOrder = 3
       OnClick = BtnClearClick
@@ -448,7 +448,7 @@ object FormLFStudio: TFormLFStudio
     object LblJobState: TLabel
       AutoSize = False
       Left = 314
-      Top = 186
+      Top = 162
       Width = 386
       Height = 22
       Caption = '状态：空闲'
@@ -459,9 +459,9 @@ object FormLFStudio: TFormLFStudio
     end
     object MemoOutput: TMemo
       Left = 20
-      Top = 230
+      Top = 200
       Width = 680
-      Height = 168
+      Height = 122
       Anchors = [akTop, akLeft, akRight, akBottom]
       Font.Height = -15
       Font.Name = 'Consolas'
@@ -474,9 +474,9 @@ object FormLFStudio: TFormLFStudio
   end
   object PnlArtifact: TPanel
     Left = 752
-    Top = 416
+    Top = 408
     Width = 468
-    Height = 418
+    Height = 340
     Anchors = [akTop, akLeft, akBottom]
     BevelOuter = bvNone
     ParentBackground = False
@@ -484,9 +484,9 @@ object FormLFStudio: TFormLFStudio
     object LblArtifactTitle: TLabel
       AutoSize = False
       Left = 20
-      Top = 12
+      Top = 10
       Width = 428
-      Height = 28
+      Height = 26
       Caption = '④ 产物回传 · 远程文件取回并预览'
       Font.Height = -17
       Font.Name = 'Microsoft YaHei UI'
@@ -496,9 +496,9 @@ object FormLFStudio: TFormLFStudio
     object LblArtifactHint: TLabel
       AutoSize = False
       Left = 20
-      Top = 46
+      Top = 38
       Width = 428
-      Height = 22
+      Height = 20
       Caption = '经 get_file 二进制通道拉回远程产物（≤ 64 MB）。'
       Font.Height = -14
       Font.Name = 'Microsoft YaHei UI'
@@ -508,7 +508,7 @@ object FormLFStudio: TFormLFStudio
     object LblRemoteFileCaption: TLabel
       AutoSize = False
       Left = 20
-      Top = 78
+      Top = 62
       Width = 300
       Height = 20
       Caption = '远程文件（相对会话工作目录）'
@@ -519,7 +519,7 @@ object FormLFStudio: TFormLFStudio
     end
     object EdtRemoteFile: TEdit
       Left = 20
-      Top = 100
+      Top = 82
       Width = 220
       Height = 30
       TabOrder = 0
@@ -527,9 +527,9 @@ object FormLFStudio: TFormLFStudio
     end
     object BtnFetch: TButton
       Left = 252
-      Top = 96
+      Top = 78
       Width = 176
-      Height = 40
+      Height = 36
       Caption = '取回并预览'
       Font.Height = -16
       Font.Name = 'Microsoft YaHei UI'
@@ -540,9 +540,9 @@ object FormLFStudio: TFormLFStudio
     end
     object ImgPreview: TImage
       Left = 20
-      Top = 148
+      Top = 126
       Width = 428
-      Height = 216
+      Height = 164
       Anchors = [akTop, akLeft, akRight]
       Center = True
       Proportional = True
@@ -552,7 +552,7 @@ object FormLFStudio: TFormLFStudio
     object LblArtifactInfo: TLabel
       AutoSize = False
       Left = 20
-      Top = 376
+      Top = 298
       Width = 428
       Height = 22
       Anchors = [akLeft, akTop, akRight]
@@ -563,15 +563,244 @@ object FormLFStudio: TFormLFStudio
       ParentFont = False
     end
   end
+  object PnlMcp: TPanel
+    Left = 20
+    Top = 756
+    Width = 1200
+    Height = 226
+    Anchors = [akTop, akLeft, akRight]
+    BevelOuter = bvNone
+    ParentBackground = False
+    TabOrder = 5
+    object LblMcpTitle: TLabel
+      AutoSize = False
+      Left = 20
+      Top = 10
+      Width = 540
+      Height = 26
+      Caption = '⑤ MCP API · Z-AgentHub 后台调用'
+      Font.Height = -17
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = [fsBold]
+      ParentFont = False
+    end
+    object LblMcpHint: TLabel
+      AutoSize = False
+      Left = 20
+      Top = 36
+      Width = 700
+      Height = 20
+      Caption = '链路：MCP 客户端 / Z-AgentHub  ⇄  POST /mcp（zShell 网关）  ⇄  LingoFuse TCP  ⇄  GPU 节点'
+      Font.Height = -14
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
+    end
+    object LblMcpPortCaption: TLabel
+      AutoSize = False
+      Left = 20
+      Top = 58
+      Width = 120
+      Height = 18
+      Caption = 'MCP 监听端口'
+      Font.Height = -14
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
+    end
+    object EdtMcpPort: TEdit
+      Left = 20
+      Top = 75
+      Width = 90
+      Height = 28
+      TabOrder = 0
+      Text = '19911'
+    end
+    object LblMcpTokenCaption: TLabel
+      AutoSize = False
+      Left = 120
+      Top = 58
+      Width = 140
+      Height = 18
+      Caption = 'MCP 访问令牌'
+      Font.Height = -14
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
+    end
+    object EdtMcpToken: TEdit
+      Left = 120
+      Top = 75
+      Width = 150
+      Height = 28
+      TabOrder = 1
+      Text = 'mcp-demo-token'
+    end
+    object BtnMcpStart: TButton
+      Left = 280
+      Top = 72
+      Width = 140
+      Height = 34
+      Caption = '启动 MCP 网关'
+      Font.Height = -15
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = [fsBold]
+      ParentFont = False
+      TabOrder = 2
+      OnClick = BtnMcpStartClick
+    end
+    object BtnMcpStop: TButton
+      Left = 428
+      Top = 72
+      Width = 86
+      Height = 34
+      Caption = '停止'
+      Enabled = False
+      TabOrder = 3
+      OnClick = BtnMcpStopClick
+    end
+    object LblMcpGatewayState: TLabel
+      AutoSize = False
+      Left = 524
+      Top = 80
+      Width = 200
+      Height = 20
+      Caption = '网关未启动'
+      Font.Height = -14
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
+    end
+    object LblHubUrlCaption: TLabel
+      AutoSize = False
+      Left = 20
+      Top = 108
+      Width = 220
+      Height = 18
+      Caption = 'Z-AgentHub MCP 端点（/mcp）'
+      Font.Height = -14
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
+    end
+    object EdtHubUrl: TEdit
+      Left = 20
+      Top = 126
+      Width = 230
+      Height = 28
+      TabOrder = 4
+      Text = 'http://127.0.0.1:19251/mcp'
+    end
+    object LblHubTokenCaption: TLabel
+      AutoSize = False
+      Left = 260
+      Top = 108
+      Width = 120
+      Height = 18
+      Caption = 'Hub Token'
+      Font.Height = -14
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
+    end
+    object EdtHubToken: TEdit
+      Left = 260
+      Top = 126
+      Width = 150
+      Height = 28
+      TabOrder = 5
+      Text = 'zah-demo-token'
+    end
+    object LblHubCmdCaption: TLabel
+      AutoSize = False
+      Left = 420
+      Top = 108
+      Width = 300
+      Height = 18
+      Caption = '经 Hub 远程执行的命令'
+      Font.Height = -14
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
+    end
+    object EdtHubCmd: TEdit
+      Left = 420
+      Top = 126
+      Width = 300
+      Height = 28
+      TabOrder = 6
+      Text = 'echo MCP-via-Z-AgentHub'
+    end
+    object BtnHubTools: TButton
+      Left = 20
+      Top = 164
+      Width = 148
+      Height = 34
+      Caption = '列出 MCP 工具'
+      TabOrder = 7
+      OnClick = BtnHubToolsClick
+    end
+    object BtnHubRun: TButton
+      Left = 176
+      Top = 164
+      Width = 190
+      Height = 34
+      Caption = '经 Z-AgentHub 执行'
+      Font.Height = -15
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = [fsBold]
+      ParentFont = False
+      TabOrder = 8
+      OnClick = BtnHubRunClick
+    end
+    object LblMcpState: TLabel
+      AutoSize = False
+      Left = 376
+      Top = 172
+      Width = 352
+      Height = 20
+      Caption = '状态：等待启动 MCP 网关'
+      Font.Height = -14
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
+    end
+    object LblMcpLogCaption: TLabel
+      AutoSize = False
+      Left = 756
+      Top = 44
+      Width = 420
+      Height = 20
+      Caption = 'MCP 调用结果（POST /mcp · JSON-RPC 2.0）'
+      Font.Height = -14
+      Font.Name = 'Microsoft YaHei UI'
+      Font.Style = []
+      ParentFont = False
+    end
+    object MemoMcp: TMemo
+      Left = 756
+      Top = 66
+      Width = 424
+      Height = 142
+      Anchors = [akTop, akLeft, akRight]
+      Font.Height = -14
+      Font.Name = 'Consolas'
+      ParentFont = False
+      ReadOnly = True
+      ScrollBars = ssAutoBoth
+      TabOrder = 9
+      WordWrap = False
+    end
+  end
   object PnlStatus: TPanel
     Left = 0
-    Top = 850
+    Top = 990
     Width = 1240
     Height = 30
     Align = alBottom
     BevelOuter = bvNone
     ParentBackground = False
-    TabOrder = 5
+    TabOrder = 6
     object LblStatus: TLabel
       AutoSize = False
       Left = 16
