@@ -1,6 +1,6 @@
 # zShell demos
 
-All ten demos live in `demos/<name>/` (`.lpr` source plus `.lpi` Lazarus project; the GUI demo also ships an `.lfm` form) and build with the repository root `build.ps1`. Nine console demos build with `fpc.exe`; `lf_remote_studio` is an LCL GUI demo built with Lazarus `lazbuild`. The build copies `z_ipc_64.dll` next to the executables, so they can be run directly from the output directory (examples below assume `bin/`).
+All eleven demos live in `demos/<name>/` (`.lpr` source plus `.lpi` Lazarus project; the GUI demo also ships an `.lfm` form) and build with the repository root `build.ps1`. Ten console demos build with `fpc.exe`; `lf_remote_studio` is an LCL GUI demo built with Lazarus `lazbuild`. The build copies `z_ipc_64.dll` next to the executables, so they can be run directly from the output directory (examples below assume `bin/`).
 
 ## shell_cli
 
@@ -108,15 +108,31 @@ Example:
 
 End-to-end file exchange test: `scripts/test-lf-file-exchange.ps1 -OutDir <output-dir>` starts the real server and client binaries, covers all four paths (client `--send` / `--recv`, server console `send` / `recv`) with random binary files and SHA-256 comparison (13 assertions), and prints `RESULT  lf file exchange: PASS`.
 
+## lf_shell_mcp
+
+Native MCP (Model Context Protocol) gateway over LingoFuse. It exposes a remote zShell node as six MCP tools and supports both Streamable HTTP (`POST /mcp`, `GET /health`) and stdio. Any MCP client can call it directly; Z-AgentHub can register it under `sources.mcp_servers` and re-expose the tools as `mcp__zshell__*`.
+
+```powershell
+# HTTP mode (for Z-AgentHub or remote MCP clients)
+.\bin\lf_shell_mcp.exe --endpoint 127.0.0.1:19898 --password lf-pass-1 --session mcp --download-dir .\downloads --http 127.0.0.1:19911 --token mcp-demo-token
+# stdio mode (stdout carries JSON-RPC lines only; diagnostics go to stderr)
+.\bin\lf_shell_mcp.exe --endpoint 127.0.0.1:19898 --password lf-pass-1 --stdio
+```
+
+Options: `--endpoint` (default `127.0.0.1:9898`), `--password`, `--app` (`ZShell`), `--session` (`mcp`), `--cwd` (remote default session cwd), `--download-dir` (default `zshell_get_file` target directory), `--server-name` (`zshell-mcp`), `--transport stdio|http`, `--stdio`, `--http <host:port>` / `--http-listen <host:port>` (default `127.0.0.1:19891`), `--http-path` (`/mcp`), `--token` (Bearer or `X-MCP-Token`), `--run-ms`.
+
+Tools: `zshell_ping`, `zshell_exec`, `zshell_put_file`, `zshell_get_file`, `zshell_list_jobs`, `zshell_kill_job`. Protocol, tool schemas, return JSON and the Z-AgentHub integration (`integrations/z-agenthub/`) are documented in `docs/mcp-api.md`. The end-to-end test `scripts/test-mcp-agenthub.ps1` starts `lf_shell_server.exe`, `lf_shell_mcp.exe` and a real Z-AgentHub backend (26 assertions; prints `RESULT  zshell mcp + agenthub: PASS`).
+
 ## lf_remote_studio
 
-LCL GUI demo "zShell remote execution studio - LingoFuse TCP": one window, four cards — (1) local node (start/stop a built-in `TShellLFServer`, simulating the GPU endpoint), (2) remote connection (endpoint, app, password, Ping), (3) remote job (preset commands or custom command, Run, output memo), (4) artifact transfer (Fetch and preview, `get_file` into a `TImage`). Light/dark themes are switchable and remembered; the "render demo PNG" preset runs `scripts/make_demo_png.ps1`, which draws a 960x540 diagram PNG with System.Drawing (vector drawing, not AI-generated) as a stand-in for a real GPU output.
+LCL GUI demo "zShell remote execution studio - LingoFuse TCP + MCP": one window, five cards — (1) local node (start/stop a built-in `TShellLFServer`, simulating the GPU endpoint, default listen `0.0.0.0:19898`), (2) remote connection (endpoint, app, password, Ping), (3) remote job (preset commands or custom command, Run, output memo), (4) artifact transfer (Fetch and preview, `get_file` into a `TImage`), (5) MCP API / Z-AgentHub backend call (embedded `TShellMCPHttpServer` gateway on default port `19911`, token `mcp-demo-token`; list Hub-registered MCP tools and execute a command through Z-AgentHub). Light/dark themes are switchable and remembered; the "render demo PNG" preset runs `make_demo_png.ps1`, which draws a 960x540 diagram PNG with System.Drawing (vector drawing, not AI-generated) as a stand-in for a real GPU output.
 
-- `--auto --preset=N`: start local node, connect, run preset N (default 2), fetch and preview.
+- `--auto --preset=N`: start local node, connect, run preset N (default 2), fetch and preview; then start the embedded MCP gateway and wait for Z-AgentHub `/api/health`, calling `mcp__zshell__zshell_ping` and `mcp__zshell__zshell_exec` through the Hub.
+- `--mcp-port=<port>`, `--mcp-token=<token>`, `--hub-url=<url>`, `--hub-token=<token>`, `--hub-cmd=<command>`, `--hub-wait-ms=<ms>`: MCP gateway and Z-AgentHub call parameters (defaults `19911`, `mcp-demo-token`, `http://127.0.0.1:19251/mcp`, `zah-demo-token`, `echo MCP-via-Z-AgentHub`, `25000`).
 - `--shot=<png>`: save a pure client-area screenshot and exit; `--theme=light|dark`; `--session=<name>`.
 - `--smoke [--log=<path>]`: 10 built-in checks (service start, connect, ping, session_open, submit + async result, put_file, get_file exact bytes, missing-file error, remote render script, preview decode).
 
-See `docs/UI_DESIGN.md` and `docs/lingofuse-transport.md`; screenshots in `docs/screenshots/`.
+See `docs/UI_DESIGN.md`, `docs/lingofuse-transport.md`, `docs/mcp-api.md` and `integrations/z-agenthub/README.md`; screenshots in `docs/screenshots/` (1240x1020).
 
 ## shell_selftest
 

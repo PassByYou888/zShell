@@ -2,7 +2,7 @@
 
 ## 结论
 
-zShell 仓库是一个自包含的 Pascal 工程：zShell 自身（`source/`）、十个示例（`demos/`）与它们需要的全部 Z 系依赖（`dep/lingofuse`、`dep/zNetV2`、`dep/zIPC`）都在同一个仓库里，所有编译搜索路径和 `{$I}` 包含路径都是仓库内相对路径。用户只需要克隆这一个仓库，再有一个 FPC 3.2.2 编译器（图形界面示例另需 Lazarus 的 `lazbuild`），就能把十个示例全部编译出来；不需要另外拉取或引用任何外部 Z 库源码目录。
+zShell 仓库是一个自包含的 Pascal 工程：zShell 自身（`source/`）、十一个示例（`demos/`）与它们需要的全部 Z 系依赖（`dep/lingofuse`、`dep/zNetV2`、`dep/zIPC`）都在同一个仓库里，所有编译搜索路径和 `{$I}` 包含路径都是仓库内相对路径。用户只需要克隆这一个仓库，再有一个 FPC 3.2.2 编译器（图形界面示例另需 Lazarus 的 `lazbuild`），就能把十一个示例全部编译出来；不需要另外拉取或引用任何外部 Z 库源码目录。MCP 网关单元 `source/Z.Shell.MCP.pas` 只用仓库内已有单元与系统 `Sockets`，没有引入任何新的外部依赖。
 
 ![zShell 仓库自包含结构](diagrams/repo-structure.png)
 
@@ -20,7 +20,7 @@ zShell 仓库是一个自包含的 Pascal 工程：zShell 自身（`source/`）�
 
 - `build.ps1`：从脚本所在目录推导 `RepoRoot`，再拼接 `source`、`dep\zNetV2\source`、`dep\zNetV2\source\sec`、`dep\lingofuse` 作为 `-Fu`，`dep\zNetV2\source`、`dep\zIPC\source`、`dep\lingofuse` 作为 `-Fi`；`z_ipc_64.dll` 从 `dep\zNetV2\binary` 复制到输出目录。脚本内置守卫 `Get-RepoPath`：任何解析结果只要不在仓库根之下就立刻抛错停止；同时先核对随仓必需文件是否齐全，缺件时提示重新克隆完整仓库。
 - `demos/pmmake.pms`：`unitpath` 登记 7 条相对路径，分别为 `.`、`..\source`、`..\dep`、`..\dep\lingofuse`、`..\dep\zNetV2\source`、`..\dep\zNetV2\source\sec`、`..\dep\zIPC\source`。
-- 10 个 `demos/*/*.lpi`：`OtherUnitFiles` 与 `pmmake.pms` 一致，`IncludeFiles` 只用 `$(ProjOutDir)`，`UnitOutputDirectory` 指向 `..\Temp\dcu\<demo>`，`Target` 指向 `..\Binary\<demo>`，全部在仓库内。
+- 11 个 `demos/*/*.lpi`：`OtherUnitFiles` 与 `pmmake.pms` 一致，`IncludeFiles` 只用 `$(ProjOutDir)`，`UnitOutputDirectory` 指向 `..\Temp\dcu\<demo>`，`Target` 指向 `..\Binary\<demo>`，全部在仓库内。
 
 ## 自包含核验
 
@@ -30,9 +30,9 @@ zShell 仓库是一个自包含的 Pascal 工程：zShell 自身（`source/`）�
 
 - 25 项随仓必需文件是否存在（核心单元、LingoFuse 四件套、ZNetV2 关键单元、`z_ipc_64.dll`、`zIPC` 源码、许可与通知、`pmmake.pms`、`build.ps1`、`build.cmd`）。
 - `demos/pmmake.pms` 的 7 条 `unitpath` 是否都落在仓库内且目录存在。
-- 10 个 `.lpi` 里 90 条 `OtherUnitFiles` / `IncludeFiles` / `UnitOutputDirectory` / `Target` 路径是否都在仓库内、是否出现绝对路径或 UNC 路径。
+- 11 个 `.lpi` 里 99 条 `OtherUnitFiles` / `IncludeFiles` / `UnitOutputDirectory` / `Target` 路径是否都在仓库内、是否出现绝对路径或 UNC 路径。
 - 全部 Pascal 源文件里的 555 处 `{$I}` / `{$INCLUDE}` 包含指令是否都能在仓库内解析到真实文件。
-- 扫描 53 个构建输入与文档文本文件，确认没有残留的盘符绝对路径或 UNC 路径。
+- 扫描 60 个构建输入与文档文本文件，确认没有残留的盘符绝对路径或 UNC 路径（包含新增的 `source/Z.Shell.MCP.pas`、`demos/lf_shell_mcp/`、`docs/mcp-api.md`、`scripts/test-mcp-agenthub.ps1`、`integrations/z-agenthub/` 等）。
 
 在仓库根目录运行：
 
@@ -46,9 +46,9 @@ powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1
 repo: <仓库路径>
 required files : 25
 pmmake paths   : 7
-lpi files/paths: 10 / 90
+lpi files/paths: 11 / 99
 include checks : 555
-text files scan: 53
+text files scan: 60
 RESULT  SELF-CONTAINED: PASS (0 problems)
 ```
 
@@ -66,6 +66,8 @@ RESULT  SELF-CONTAINED: PASS (0 problems)
 ## 洁净克隆实测（2026-12-26）
 
 验证方式：把仓库当成用户第一次拿到的样子，从远端匿名克隆到全新目录，不复用开发目录里的任何中间产物。
+
+> 说明：下面这轮洁净克隆是在 MCP 单元加入之前（10 个示例）完成的。加入 `Z.Shell.MCP.pas` 与 `lf_shell_mcp` 后，仓库仍保持自包含：`scripts/verify-selfcontained.ps1` 输出 `lpi files/paths: 11 / 99`、`text files scan: 60`、`SELF-CONTAINED: PASS (0 problems)`；开发目录全量构建 11 个示例（10 个控制台 + 1 个 LCL GUI）与回归测试见 [verification.md](verification.md)。下一次发布前可按同样方法重跑一次洁净克隆复验。
 
 - 克隆：对最终 `main`（提交 `39af0a2`）从 Gitee 匿名 HTTPS 执行 `git clone --depth 1` 到全新目录，得到 666 个文件，与 GitHub / Gitee 远端 `main` 一致。
 - 零参数构建：在克隆目录不传任何参数直接运行 `build.ps1`，全部 10 个示例编译成功（9 个控制台示例由 `fpc.exe` 编译，`lf_remote_studio` 由 `lazbuild` 编译），耗时 191 秒，退出码 0；产物写入默认输出目录 `%TEMP%\zshell_build`，共 10 个 `.exe` 与 `z_ipc_64.dll`。
@@ -89,16 +91,16 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 powershell -ExecutionPolicy Bypass -File .\build.ps1 -OutDir .\bin -Demo lf_shell_server,lf_shell_client,lf_remote_studio
 ```
 
-图形界面示例需要 Lazarus 提供的 LCL 组件包与 `lazbuild`；其余 9 个控制台示例只需要 FPC 3.2.2。
+图形界面示例需要 Lazarus 提供的 LCL 组件包与 `lazbuild`；其余 10 个控制台示例（含 `lf_shell_mcp`）只需要 FPC 3.2.2。
 
 ## 依赖升级时的做法
 
 1. 用上游新版本整体替换 `dep/lingofuse`、`dep/zNetV2`、`dep/zIPC` 中对应目录，保留 `dep/lingofuse` 的 3 处 `{$I}` 指向 `..\zNetV2\source\Z.Define.inc`。
 2. 重新核对 `docs/dependency-patch-znetv2.md` 里的 `Z.Define.inc` 替换与 `Z.FP.Net.CrossSocket.Base.pas` 生命周期补丁是否仍需要。
 3. 依次运行 `scripts/verify-selfcontained.ps1`、`build.ps1`、`shell_selftest.exe`（应为 `pass=43 fail=0`）以及 `docs/lingofuse-transport.md` 第 5 节的跨进程回环。
-4. 如仓库结构或核验数字变化，运行 `scripts/make_docs_diagrams.ps1` 重绘 `docs/diagrams/` 下的三张图，并同步更新本页数字。
+4. 如仓库结构或核验数字变化，运行 `scripts/make_docs_diagrams.ps1` 重绘 `docs/diagrams/` 下的图（当前 6 张：architecture / repo-structure / remote-flow / cross-platform-matrix / lf-file-exchange / mcp-agenthub），并同步更新本页数字。
 
 ## 边界
 
 - Linux 与 macOS 未在本仓库实测。源码保留了 Unix `/bin/sh` 分支，zIPC 的 Linux 运行库需按 `dep/zIPC/BUILD_LINUX.md` 自行构建；本页的“克隆即可编译”结论以 Windows x64 + FPC 3.2.2 实测为准。
-- 本页的三张图由 `scripts/make_docs_diagrams.ps1` 使用 System.Drawing 矢量绘制，不是 AI 生成图片，可随时从仓库重放。
+- 本页的 6 张图由 `scripts/make_docs_diagrams.ps1` 使用 System.Drawing 矢量绘制，不是 AI 生成图片，可随时从仓库重放。

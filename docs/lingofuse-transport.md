@@ -1,7 +1,7 @@
 # zShell over LingoFuse：跨机远程执行与双向文件收发
 
 > 适用版本：zShell `main`（LingoFuse 传输层 + 双向文件收发加入后）。本文给出架构、Mermaid 流程图与时序图、LingoFuse API 映射、命令行与 GUI 示例、双向文件收发、安全边界和排障手册。
-> 关联文档：[architecture.md](architecture.md)、[protocol.md](protocol.md)、[security.md](security.md)、[verification.md](verification.md)、[UI_DESIGN.md](UI_DESIGN.md)。
+> 关联文档：[architecture.md](architecture.md)、[protocol.md](protocol.md)、[security.md](security.md)、[verification.md](verification.md)、[UI_DESIGN.md](UI_DESIGN.md)、[mcp-api.md](mcp-api.md)（在 LingoFuse 传输层之上暴露 MCP API 并接入 Z-AgentHub 后台）。
 
 ## 1. 要解决的问题
 

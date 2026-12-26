@@ -6,9 +6,9 @@
 
 > **Development philosophy: human-centered, AI-assisted.** All of Lao Zhang's projects follow this principle: without AI, people can still competently take over and continue the existing development. For example, you can take a repository's code and carry on development completely independently of AI, relying on the source code, documentation and standard engineering workflows; AI is a force that accelerates development, not a barrier to taking over a project.
 
-**zShell is a cross-platform shell execution library for AI agents and multi-process programs, written in Pascal (Delphi and Free Pascal).** It wraps "run a command locally or remotely" into reusable sessions and jobs. It can be embedded in-process as a local command runner, or expose shell capability to other processes, tools and agents on the same machine through **zIPC** (shared-memory RPC), across the network through **ZNetV2** (TCP proxy), or through the **LingoFuse TCP mesh** (12 same-named APIs plus a binary get_file/put_file channel). With the LingoFuse transport, an agent machine without a GPU can send a command to a GPU machine that runs no agent, pull the generated image back byte-for-byte, and both ends can send and receive files: the client uses `--send` / `--recv`, and the server console uses `send` / `recv` against a client reverse app (`--local-app ZShellPeer`).
+**zShell is a cross-platform shell execution library for AI agents and multi-process programs, written in Pascal (Delphi and Free Pascal).** It wraps "run a command locally or remotely" into reusable sessions and jobs. It can be embedded in-process as a local command runner, or expose shell capability to other processes, tools and agents on the same machine through **zIPC** (shared-memory RPC), across the network through **ZNetV2** (TCP proxy), or through the **LingoFuse TCP mesh** (12 same-named APIs plus a binary get_file/put_file channel). With the LingoFuse transport, an agent machine without a GPU can send a command to a GPU machine that runs no agent, pull the generated image back byte-for-byte, and both ends can send and receive files: the client uses `--send` / `--recv`, and the server console uses `send` / `recv` against a client reverse app (`--local-app ZShellPeer`). zShell also ships a native **MCP (Model Context Protocol) gateway** (Streamable HTTP and stdio) that any MCP client can call directly and that plugs into a **Z-AgentHub** backend as an external MCP server.
 
-The original core library (`source/`, seven units) and the ten demos are MIT licensed. `dep/zNetV2`, `dep/zIPC` and `dep/lingofuse` are vendored copies of upstream Z-family dependencies and keep their own MIT attribution and license terms. See `THIRD_PARTY_NOTICES.md`, `LICENSES/` and the licensing risk checklist below.
+The original core library (`source/`, eight units) and the eleven demos are MIT licensed. `dep/zNetV2`, `dep/zIPC` and `dep/lingofuse` are vendored copies of upstream Z-family dependencies and keep their own MIT attribution and license terms. See `THIRD_PARTY_NOTICES.md`, `LICENSES/` and the licensing risk checklist below.
 
 ---
 
@@ -30,6 +30,7 @@ zShell unifies these under one model:
 - **Sync execution and async jobs**: synchronous calls take a millisecond timeout; background jobs return a `job_id` immediately and support status/result polling, stdin writes, stdin close and kill.
 - **One service layer, four access paths**: `TShellService` handles request semantics; the same protocol is reachable in-process, over zIPC for same-machine RPC, over ZNetV2 as a remote shell proxy, or over a LingoFuse TCP mesh for remote execution with bidirectional file transfer (client `--send` / `--recv` plus server console `send` / `recv` through a client reverse app).
 - **Agent tool facade (`TShellAgentTool`)**: returns a function-calling tool schema as JSON and serialises every tool result as JSON.
+- **Native MCP API and Z-AgentHub backend**: `Z.Shell.MCP.pas` implements MCP Streamable HTTP (`POST /mcp`, `GET /health`) and stdio, Bearer / `X-MCP-Token` authentication and six tools (`zshell_ping`, `zshell_exec`, `zshell_put_file`, `zshell_get_file`, `zshell_list_jobs`, `zshell_kill_job`). Start the gateway with `lf_shell_mcp.exe` or card 5 of `lf_remote_studio`; Z-AgentHub registers it under `sources.mcp_servers`, exposes the tools as `mcp__zshell__*`, and schedules remote nodes through the Hub. See [docs/mcp-api.md](docs/mcp-api.md) and [integrations/z-agenthub/README.md](integrations/z-agenthub/README.md).
 - **Cross-platform design**: `cmd.exe` on Windows and `/bin/sh` on Unix, written for both Delphi and FPC. Cross-platform testing on 2026-12-26: Windows x64 and Linux x86_64 are run-verified (native, FPC 3.2.2, nine console demos plus 43 self-tests pass); Linux ARM64 is run-verified via cross-compilation and QEMU user-mode emulation (FPC 3.3.1, not physical hardware); macOS x86_64 / arm64 (Apple Silicon) and FreeBSD x64 are compile-and-link verified only (FPC 3.3.1, not executed on real machines). See [docs/cross-platform-testing.md](docs/cross-platform-testing.md) and [PLATFORM_COMPATIBILITY.md](PLATFORM_COMPATIBILITY.md).
 
 ---
@@ -60,6 +61,21 @@ Transports only move request and response frames: zIPC uses a same-machine share
 
 ![zShell remote execution flow: seven steps of one real round trip](docs/diagrams/remote-flow.png)
 
+### MCP gateway and Z-AgentHub backend scheduling
+
+![zShell MCP gateway and Z-AgentHub backend scheduling architecture](docs/diagrams/mcp-agenthub.png)
+
+```mermaid
+flowchart LR
+  C["MCP client / Z-AgentHub backend"] -->|"POST /mcp · JSON-RPC 2.0"| G["zShell MCP gateway<br/>Z.Shell.MCP.pas / lf_shell_mcp / GUI card 5"]
+  G -->|"six MCP tools"| T["tools/call"]
+  T -->|"LingoFuse TCP + password"| N["Remote zShell node<br/>lf_shell_server"]
+  N --> S["System shell / filesystem"]
+  N -->|"stdout / exit_code / file bytes"| G
+```
+
+Path: MCP client or Z-AgentHub `/mcp` → zShell MCP gateway (demo `127.0.0.1:19911/mcp`, Bearer token) → LingoFuse TCP → remote zShell node runs the command and returns stdout / exit code / file bytes. On the Z-AgentHub side, `sources.mcp_servers` registers `id=zshell`, `transport=http`, `url` and `headers.Authorization`; the Hub normalises the tools to `mcp__zshell__zshell_*` and serves them through its own `/mcp`. `scripts/test-mcp-agenthub.ps1` starts real `lf_shell_server.exe`, `lf_shell_mcp.exe` and Z-AgentHub processes; 26 assertions pass.
+
 ![zShell self-contained repository layout: dependencies ship in-tree, every path is relative, clone and build](docs/diagrams/repo-structure.png)
 
 ---
@@ -73,6 +89,7 @@ Transports only move request and response frames: zIPC uses a same-machine share
 - `Z.Shell.Net.pas`: `TShellNetServer` / `TShellNetClient` over ZNetV2, token authentication and asynchronous result polling.
 - `Z.Shell.LingoFuse.pas`: `TShellLFServer` / `TShellLFClient` over a LingoFuse TCP mesh; one `cdecl` callback per operation, `result` forced non-blocking (WaitMS=0) so mesh worker threads are never held, `GetFile` / `PutFile` binary channel, same-process mesh reuse via `ShellLFMeshPrepared`. `TShellLFClient.EnableLocalApp` publishes a reverse file app (`ping` / `get_file` / `put_file`) on the same connection, and `TShellLFServer.SendFileToPeer` / `ReceiveFileFromPeer` call it so the server side can push and pull files too.
 - `Z.Shell.Agent.pas`: `TShellAgentTool` with `DescribeTools`, `RunCommand`, `StartJob`, `GetJob`, `KillJob`, `SendStdin`, `CloseStdin`, `ChangeDir`, `ListJobs`.
+- `Z.Shell.MCP.pas`: `TShellMCPCore` (JSON-RPC 2.0 dispatch for `initialize` / `ping` / `tools/list` / `tools/call` / `resources/list` / `prompts/list` and notifications, six tools), `TShellMCPHttpServer` (`POST /mcp`, `GET /health`, `OPTIONS`, Bearer / `X-MCP-Token` auth with 401 `-32001`), `ShellMCPHttpPost` (lightweight client used by GUI card 5 to call the Hub) and a small JSON tree parser/serializer; pure ASCII, no new external dependency.
 
 ---
 
@@ -88,7 +105,7 @@ Build all demos:
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-The script first validates self-containment (required vendored files present, every `-Fu` / `-Fi` search path stays inside the repository, otherwise it stops), then creates one `units_<demo>` directory per demo inside the output directory (default `%TEMP%\zshell_build` on Windows; override with `-OutDir`, for example `-OutDir .\bin`). Isolated unit directories avoid an intermittent FPC internal error `200510011` in `Z.Core.BigList.inc` when compiling several programs in a row. Nine console demos build with `fpc.exe`; the LCL GUI demo `lf_remote_studio` builds with Lazarus `lazbuild` (override the path with `-LazbuildPath`). `demos/pmmake.pms` registers all 10 projects. `-Demo` accepts a comma-separated list, also through `powershell -File`. Examples below assume the output directory is `.\bin`.
+The script first validates self-containment (required vendored files present, every `-Fu` / `-Fi` search path stays inside the repository, otherwise it stops), then creates one `units_<demo>` directory per demo inside the output directory (default `%TEMP%\zshell_build` on Windows; override with `-OutDir`, for example `-OutDir .\bin`). Isolated unit directories avoid an intermittent FPC internal error `200510011` in `Z.Core.BigList.inc` when compiling several programs in a row. Ten console demos (including `lf_shell_mcp`) build with `fpc.exe`; the LCL GUI demo `lf_remote_studio` builds with Lazarus `lazbuild` (override the path with `-LazbuildPath`). `demos/pmmake.pms` registers all 11 projects. `-Demo` accepts a comma-separated list, also through `powershell -File`. Examples below assume the output directory is `.\bin`.
 
 Check self-containment without compiling:
 
@@ -96,7 +113,7 @@ Check self-containment without compiling:
 powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1
 ```
 
-The script checks 25 required in-repo files, the `unitpath` in `demos/pmmake.pms`, the search/output paths of all 10 `.lpi` files, every `{$I}` include directive, and scans build inputs and docs for leftover absolute paths; it ends with `RESULT  SELF-CONTAINED: PASS (0 problems)`. See `docs/self-contained-build.md` for details.
+The script checks 25 required in-repo files, the `unitpath` in `demos/pmmake.pms`, the search/output paths of all 11 `.lpi` files, every `{$I}` include directive, and scans build inputs and docs for leftover absolute paths; it ends with `RESULT  SELF-CONTAINED: PASS (0 problems)`. See `docs/self-contained-build.md` for details.
 
 Run the self test:
 
@@ -163,6 +180,29 @@ One LingoFuse TCP connection carries two zShell apps: the server app `ZShell` (1
 
 `--upload` / `--fetch` remain aliases of `--send` / `--recv`. Files are limited to 64 MiB each and are binary safe. `scripts/test-lf-file-exchange.ps1` runs two real processes over loopback and checks all four paths with per-file SHA-256 (13 assertions, `RESULT  lf file exchange: PASS`).
 
+### MCP API and Z-AgentHub backend: remote nodes as standard MCP tools
+
+Terminal A (remote node) and terminal B (MCP gateway):
+
+```powershell
+# Terminal A: remote zShell node (GPU execution end)
+.\bin\lf_shell_server.exe --listen 127.0.0.1:19898 --advert 127.0.0.1:19898 --password lf-pass-1 --cwd .\work
+
+# Terminal B: zShell MCP gateway (HTTP mode with a Bearer token)
+.\bin\lf_shell_mcp.exe --endpoint 127.0.0.1:19898 --password lf-pass-1 --session mcp --download-dir .\downloads --http 127.0.0.1:19911 --token mcp-demo-token
+```
+
+When ready the gateway prints `[ready] zShell MCP http="http://127.0.0.1:19911/mcp" tools=6 token=True`. MCP clients post `initialize`, `tools/list` and `tools/call` to `http://127.0.0.1:19911/mcp`; `--stdio` runs the gateway as a stdio MCP server instead.
+
+Z-AgentHub backend: follow [integrations/z-agenthub/README.md](integrations/z-agenthub/README.md) and the sample config `integrations/z-agenthub/z_agenthub.zshell.json`. The Hub registers the six tools as `mcp__zshell__zshell_*` and schedules them through its own `/mcp`. End-to-end test:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-mcp-agenthub.ps1 `
+  -OutDir .\bin -AgentHubDir ..\Z-AgentHub -PythonExe python
+```
+
+The script runs 26 assertions (HTTP auth and protocol, six tools, upload/exec/download SHA-256, stdio, real Z-AgentHub registration and calls through the Hub) and prints `RESULT  zshell mcp + agenthub: PASS`. Protocol details, tool schemas, return JSON and the GUI card 5 click path are in [docs/mcp-api.md](docs/mcp-api.md).
+
 Agent tool demo:
 
 ```powershell
@@ -183,7 +223,8 @@ It prints the tool JSON schema and a scripted sequence of tool calls (exec, back
 - `demos/net_shell_client`: ZNetV2 remote client (`--host`, `--port`, `--token`, `--ping`, `--exec`, `--interactive`).
 - `demos/lf_shell_server`: LingoFuse TCP mesh server (GPU-node role; `--app`, `--listen`, `--advert`, `--password`, `--cwd`, `--run-ms`, `--peer-app`, `--peer-wait-ms`; stdin console `send` / `recv` / `peers` / `quit` for bidirectional file exchange).
 - `demos/lf_shell_client`: LingoFuse client (agent role; `--app`, `--endpoint`, `--password`, `--session`, `--timeout`, `--ping`, `--cmd`, `--send`, `--recv`, `--upload`, `--fetch`, `--local-app`, `--local-dir`, `--hold-ms`).
-- `demos/lf_remote_studio`: LCL GUI "remote execution studio" with four cards, light/dark themes, `--smoke` self check and `--auto --shot` screenshots.
+- `demos/lf_shell_mcp`: native MCP gateway with Streamable HTTP (`POST /mcp`, `GET /health`, Bearer / `X-MCP-Token`) and stdio, exposing `zshell_ping`, `zshell_exec`, `zshell_put_file`, `zshell_get_file`, `zshell_list_jobs`, `zshell_kill_job` to MCP clients and Z-AgentHub.
+- `demos/lf_remote_studio`: LCL GUI "remote execution studio" with five cards (node → connect → remote job → artifact → MCP / Z-AgentHub), light/dark themes, `--smoke` self check and `--auto --shot` screenshots.
 - `demos/shell_selftest`: 43 end-to-end checks across local sessions, service protocol, zIPC, ZNetV2 and LingoFuse TCP.
 
 See `demos/README.md` (Chinese) and `demos/README_en.md` for details.
@@ -204,14 +245,15 @@ Cross-platform results (2026-12-26; levels: L1 run-verified, L2 compile-and-link
 
 Verified on Windows x64 with FPC 3.2.2 and Lazarus `lazbuild` (2026-12-26 update; 2026-12-21 baseline figures in parentheses):
 
-- `build.ps1` builds all ten executables from a clean output directory (seven in the baseline).
+- `build.ps1` builds all eleven executables from a clean output directory (ten console demos including the new `lf_shell_mcp.exe`, plus the `lazbuild`-built `lf_remote_studio.exe`).
 - `shell_selftest.exe` reports `pass=43 fail=0` (33 in the baseline); CrossSocket log noise is zero lines with quiet mode enabled.
 - Cross-process zIPC test passes: ping, command execution, environment persistence in the same session, exit code 0.
 - Cross-process ZNetV2 test passes: ping, command execution, environment persistence in the same session, wrong token rejected; server stdout only prints the `[ready]` line.
 - `agent_tool_demo` exits 0 and prints the schema plus 49 lines of tool interaction.
 - LingoFuse cross-process test (two processes over TCP loopback on 127.0.0.1:19891): ping, remote command (renders `render_out.png`, 960x540, 108341 bytes), `get_file` fetch with identical byte count and `put_file` upload all succeed; wrong password fails to connect with `LF_PrepareDone failed`; server stdout shows only `[ready]` and `[stopped]` lines.
 - LingoFuse bidirectional file exchange test (2026-12-26): `scripts/test-lf-file-exchange.ps1` starts real `lf_shell_server.exe` and `lf_shell_client.exe` processes and covers 4 paths (client `--send` / `--recv`, server console `send` / `recv` through the `ZShellPeer` reverse app) with per-file SHA-256 equality; 13 assertions pass (`RESULT  lf file exchange: PASS`); `shell_selftest` stays at `pass=43 fail=0`.
-- `lf_remote_studio.exe --smoke` reports `RESULT pass=10 fail=0 ok=true`; real light and dark client-area screenshots (1240x880) are in `docs/screenshots/` and were visually checked.
+- MCP API and Z-AgentHub backend test (2026-12-26): `scripts/test-mcp-agenthub.ps1` starts real `lf_shell_server.exe`, `lf_shell_mcp.exe` and a Z-AgentHub backend; it covers HTTP `/health`, token 401, `initialize` (protocol `2025-06-18`), notification 202, `tools/list` (six tools), invalid JSON `-32700`, `zshell_ping`, `zshell_put_file` + `zshell_exec` + `zshell_get_file` with matching SHA-256, `zshell_list_jobs`, non-zero exit code, unknown-tool `isError`, stdio mode, and Hub `/api/health`, `/api/tools` with six `mcp__zshell__*` tools plus ping / exec / put_file / get_file calls through Hub `/mcp`; 26 assertions pass (`RESULT  zshell mcp + agenthub: PASS`).
+- `lf_remote_studio.exe --smoke` reports `RESULT pass=10 fail=0 ok=true`; with a real Z-AgentHub backend online, `--auto --preset=2` starts the card-5 MCP gateway, lists the Hub tools and runs `echo MCP-via-Z-AgentHub` through the Hub; real light and dark client-area screenshots (1240x1020) are in `docs/screenshots/` and were visually checked.
 - Self-contained clean-clone check (2026-12-26): an anonymous `git clone --depth 1` of the Gitee repository (666 files) built all 10 demos with `build.ps1` (191 s), `shell_selftest.exe` reported `pass=43 fail=0`, `lf_remote_studio.exe --smoke` reported `pass=10 fail=0 ok=true`, `scripts/verify-selfcontained.ps1` reported `SELF-CONTAINED: PASS (0 problems)`, and an `fpc -vt` compile log only opened files inside the clone plus the FPC install configuration.
 - Not yet tested: a real link between two physical machines on a LAN, multi-client concurrency and near-64 MiB transfers.
 
@@ -219,7 +261,8 @@ Limits users must know:
 
 - Physical ARM64 hardware, real macOS machines (Intel and Apple Silicon) and real FreeBSD machines are not tested. The Linux ARM64 pass comes from QEMU user-mode emulation; macOS and FreeBSD are compile-and-link level only (L2). The LCL GUI `lf_remote_studio` is not built or run on Linux/macOS; on Unix, `libz_ipc.so` must be built from `dep/zIPC` (`dep/zIPC/BUILD_LINUX.md`), and no FreeBSD `libz_ipc.so` has been built or tested.
 - Delphi (Win32/Win64) is not tested; only FPC 3.2.2 (native Windows x64 and Linux x86_64) and FPC 3.3.1 (cross targets) are verified.
-- Neither ZNetV2 nor the LingoFuse mesh is encrypted. Token / password authentication prevents unauthorised calls but not eavesdropping or man-in-the-middle attacks. The `get_file` / `put_file` channel is relative to the session working directory but is not a sandbox. Never expose the server directly to the public internet or untrusted networks; bind to loopback or a private network, or place it behind TLS/VPN/SSH tunnel.
+- Neither ZNetV2 nor the LingoFuse mesh is encrypted, and the MCP gateway's plain HTTP transport is not encrypted either. Token / password authentication prevents unauthorised calls but not eavesdropping or man-in-the-middle attacks. The `get_file` / `put_file` channel is relative to the session working directory but is not a sandbox. Never expose the server directly to the public internet or untrusted networks; bind to loopback or a private network, or place it behind TLS/VPN/SSH tunnel.
+- The new MCP unit, `lf_shell_mcp` and GUI card 5 are compiled and run-verified on Windows x64 with FPC 3.2.2 / Lazarus only; Linux, ARM64, macOS and FreeBSD have not yet been rebuilt or retested with the new MCP code. The MCP gateway binds loopback by default and the demo tokens are for local demos only.
 - Remote execution runs arbitrary commands with the server process's privileges and has no sandbox or command whitelist. Only serve trusted clients.
 - zShell carries one runtime lifecycle patch, one config replacement and two cross-platform fixes inside `dep/zNetV2`; see `docs/dependency-patch-znetv2.md`. Re-check them when updating the vendored dependency.
 

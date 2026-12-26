@@ -1,8 +1,8 @@
 # zShell 示例说明
 
-10 个示例都在 `demos/<name>/` 下（`.lpr` 源码 + `.lpi` Lazarus 工程，GUI 示例另带 `.lfm` 窗体设计文件），共用仓库 `source/` 与 `dep/` 下的单元。按根目录 `README.md` 构建后，可执行文件位于输出目录（例如 `bin/`），`z_ipc_64.dll` 会与可执行文件放在同一目录，直接运行即可，无需手动配置 PATH。
+11 个示例都在 `demos/<name>/` 下（`.lpr` 源码 + `.lpi` Lazarus 工程，GUI 示例另带 `.lfm` 窗体设计文件），共用仓库 `source/` 与 `dep/` 下的单元。按根目录 `README.md` 构建后，可执行文件位于输出目录（例如 `bin/`），`z_ipc_64.dll` 会与可执行文件放在同一目录，直接运行即可，无需手动配置 PATH。
 
-示例分三类：本地/同机演示（`shell_cli`、`agent_tool_demo`、`ipc_shell_server` / `ipc_shell_client`）、网络演示（`net_shell_server` / `net_shell_client`）、LingoFuse TCP 网格远程执行演示（`lf_shell_server` / `lf_shell_client` / `lf_remote_studio`）；`shell_selftest` 覆盖全部传输层的端到端自测。
+示例分四类：本地/同机演示（`shell_cli`、`agent_tool_demo`、`ipc_shell_server` / `ipc_shell_client`）、网络演示（`net_shell_server` / `net_shell_client`）、LingoFuse TCP 网格远程执行演示（`lf_shell_server` / `lf_shell_client` / `lf_remote_studio`）、MCP 网关演示（`lf_shell_mcp`，以及 `lf_remote_studio` ⑤ 区内嵌网关）；`shell_selftest` 覆盖全部传输层的端到端自测。
 
 ## shell_cli
 
@@ -161,9 +161,24 @@ LingoFuse zShell 客户端，典型角色是「有智能体、没有 GPU 的调�
 
 双向文件收发端到端验证脚本：`scripts/test-lf-file-exchange.ps1 -OutDir <输出目录>` 拉起真实双进程，覆盖客户端 `--send` / `--recv` 与服务端控制台 `send` / `recv` 四条路径并做 SHA-256 比对，共 13 项断言，通过输出 `RESULT  lf file exchange: PASS`。
 
+## lf_shell_mcp
+
+原生 MCP（Model Context Protocol）网关，把远程 zShell 节点的能力暴露为 6 个 MCP 工具，支持 Streamable HTTP（`POST /mcp`、`GET /health`）与 stdio 两种传输；可被任意 MCP 客户端直接调用，也可在 Z-AgentHub 后台的 `sources.mcp_servers` 中登记后统一调度。
+
+```powershell
+# HTTP 模式（推荐给 Z-AgentHub / 远程 MCP 客户端）
+.\bin\lf_shell_mcp.exe --endpoint 127.0.0.1:19898 --password lf-pass-1 --session mcp --download-dir .\downloads --http 127.0.0.1:19911 --token mcp-demo-token
+# stdio 模式（stdout 只输出 JSON-RPC 行，诊断写 stderr）
+.\bin\lf_shell_mcp.exe --endpoint 127.0.0.1:19898 --password lf-pass-1 --stdio
+```
+
+参数：`--endpoint`（默认 `127.0.0.1:9898`）、`--password`、`--app`（默认 `ZShell`）、`--session`（默认 `mcp`）、`--cwd`（远程默认会话目录）、`--download-dir`（`zshell_get_file` 默认保存目录）、`--server-name`（默认 `zshell-mcp`）、`--transport stdio|http`、`--stdio`、`--http <host:port>` / `--http-listen <host:port>`（默认 `127.0.0.1:19891`）、`--http-path`（默认 `/mcp`）、`--token`（Bearer 或 `X-MCP-Token`）、`--run-ms`。
+
+六个工具：`zshell_ping`、`zshell_exec`、`zshell_put_file`、`zshell_get_file`、`zshell_list_jobs`、`zshell_kill_job`。协议、工具参数与返回 JSON、Z-AgentHub 配置（`integrations/z-agenthub/`）见 `docs/mcp-api.md`。端到端测试 `scripts/test-mcp-agenthub.ps1` 同时拉起 `lf_shell_server.exe`、`lf_shell_mcp.exe` 与真实 Z-AgentHub，共 26 项断言，通过输出 `RESULT  zshell mcp + agenthub: PASS`。
+
 ## lf_remote_studio
 
-LCL 图形界面演示「zShell 远程执行工作室 · LingoFuse TCP」，单窗口四张卡片：① 本机节点（启动/停止内置 `TShellLFServer`，模拟 GPU 执行端）→ ② 远程连接（填端点与密码，连接、Ping、断开）→ ③ 远程作业（选快捷示例或自填命令，点「远程执行」看输出）→ ④ 产物回传（点「取回并预览」把远程产物经 `get_file` 拉回并显示在预览区）。右上角可切换浅色/深色主题并记住选择；「生成演示图 render_out.png」示例由随附脚本 `scripts/make_demo_png.ps1` 用 System.Drawing 矢量绘制一张 960×540 的流程图 PNG，用于模拟 GPU 节点的产物，换成真实生图命令即可用于实际场景。
+LCL 图形界面演示「zShell 远程执行工作室 · LingoFuse TCP + MCP」，单窗口五张卡片：① 本机节点（启动/停止内置 `TShellLFServer`，模拟 GPU 执行端，默认监听 `0.0.0.0:19898`）→ ② 远程连接（填端点与密码，连接、Ping、断开）→ ③ 远程作业（选快捷示例或自填命令，点「远程执行」看输出）→ ④ 产物回传（点「取回并预览」把远程产物经 `get_file` 拉回并显示在预览区）→ ⑤ MCP API · Z-AgentHub 后台调用（内嵌 `TShellMCPHttpServer` 网关，默认端口 `19911`、令牌 `mcp-demo-token`；可列出 Z-AgentHub 注册的 MCP 工具并经 Hub 远程执行命令）。右上角可切换浅色/深色主题并记住选择；「生成演示图 render_out.png」示例由随附脚本 `scripts/make_demo_png.ps1` 用 System.Drawing 矢量绘制一张 960×540 的流程图 PNG，用于模拟 GPU 节点的产物，换成真实生图命令即可用于实际场景。
 
 ```powershell
 .\bin\lf_remote_studio.exe                                # 本机同时演两端
@@ -171,11 +186,12 @@ LCL 图形界面演示「zShell 远程执行工作室 · LingoFuse TCP」，单�
 .\bin\lf_remote_studio.exe --smoke --log=smoke.log         # 无界面自检，10 项断言
 ```
 
-- `--auto --preset=N`：自动完成全流程，`N` 为快捷示例序号（默认 2 = 生成演示图）。
+- `--auto --preset=N`：自动完成全流程，`N` 为快捷示例序号（默认 2 = 生成演示图）；随后自动启动 ⑤ 区 MCP 网关并等待 Z-AgentHub 就绪，经 Hub 调用 `mcp__zshell__zshell_ping` 与 `mcp__zshell__zshell_exec`。
+- `--mcp-port=<port>`、`--mcp-token=<token>`、`--hub-url=<url>`、`--hub-token=<token>`、`--hub-cmd=<command>`、`--hub-wait-ms=<ms>`：⑤ 区 MCP 网关与 Z-AgentHub 调用参数（默认 `19911`、`mcp-demo-token`、`http://127.0.0.1:19251/mcp`、`zah-demo-token`、`echo MCP-via-Z-AgentHub`、`25000`）。
 - `--shot=<png>`：保存纯客户区截图后退出；`--theme=light|dark` 本次主题覆盖；`--session=<name>` 本次应用名（避免同机串扰）。
 - `--smoke`：内置 10 项自检（服务启动、连接、ping、session_open、submit + 异步结果、put_file、get_file 字节一致、缺失文件报错、远程出图脚本、预览解码）。
 
-界面设计、点击路径与主题说明见 `docs/UI_DESIGN.md`，协议与部署见 `docs/lingofuse-transport.md`；实机截图在 `docs/screenshots/lf_remote_studio_light.png` 与 `lf_remote_studio_dark.png`。
+界面设计、点击路径与主题说明见 `docs/UI_DESIGN.md`，协议与部署见 `docs/lingofuse-transport.md`，MCP 与 Z-AgentHub 集成见 `docs/mcp-api.md` 与 `integrations/z-agenthub/README.md`；实机截图在 `docs/screenshots/lf_remote_studio_light.png` 与 `lf_remote_studio_dark.png`（1240×1020）。
 
 ## shell_selftest
 

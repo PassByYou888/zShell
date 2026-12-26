@@ -6,9 +6,9 @@
 
 > **开发理念：以人类为中心，借助 AI 的力量。** 老张的所有项目都坚持这一原则：离开 AI 之后，人类仍然可以胜任并接手现有的开发。例如，你现在使用一个仓库的代码继续开发，可以完全脱离 AI，依靠源码、文档和常规工程流程独立完成；AI 只是加速开发的力量，不是接手项目的门槛。
 
-**zShell 是一个面向 AI Agent 与多进程程序组合的跨平台 Shell 执行库（Pascal / Delphi / Free Pascal）。** 它把“在本机或远端运行命令”封装成可复用的会话与作业对象，既能在单进程内嵌入为本地命令行执行器，也能通过 **zIPC**（同机共享内存 RPC）、**ZNetV2**（TCP 网络代理）或 **LingoFuse TCP 网格**把 Shell 能力开放给同机或远程的其它进程、工具与智能体。最新的 LingoFuse 传输层让「有智能体、没 GPU 的机器」可以把命令发给「没智能体、有 GPU 的机器」执行，并把生成的图片等二进制产物原样取回。
+**zShell 是一个面向 AI Agent 与多进程程序组合的跨平台 Shell 执行库（Pascal / Delphi / Free Pascal）。** 它把“在本机或远端运行命令”封装成可复用的会话与作业对象，既能在单进程内嵌入为本地命令行执行器，也能通过 **zIPC**（同机共享内存 RPC）、**ZNetV2**（TCP 网络代理）或 **LingoFuse TCP 网格**把 Shell 能力开放给同机或远程的其它进程、工具与智能体。LingoFuse 传输层让「有智能体、没 GPU 的机器」可以把命令发给「没智能体、有 GPU 的机器」执行，并把生成的图片等二进制产物原样取回；两端都能收发文件。zShell 还自带原生 **MCP（Model Context Protocol）网关**（Streamable HTTP 与 stdio），可被任意 MCP 客户端直接调用，也能作为外部 MCP 服务接入 **Z-AgentHub** 后台统一调度。
 
-核心库代码（`source/` 下 7 个单元）与 10 个示例程序采用 MIT 许可；`dep/zNetV2`、`dep/zIPC`、`dep/lingofuse` 是上游 Z 系依赖的随仓副本，保留各自的 MIT 归属与许可，详见 [授权与法律风险自评清单](#授权与法律风险自评清单使用前必读)。
+核心库代码（`source/` 下 8 个单元）与 11 个示例程序采用 MIT 许可；`dep/zNetV2`、`dep/zIPC`、`dep/lingofuse` 是上游 Z 系依赖的随仓副本，保留各自的 MIT 归属与许可，详见 [授权与法律风险自评清单](#授权与法律风险自评清单使用前必读)。
 
 ## 界面预览：lf_remote_studio（远程执行工作室）
 
@@ -29,6 +29,7 @@ zShell 把这些事情统一到同一套模型里：
 - **一套服务层，多种接入方式**：`TShellService` 统一处理请求；上面可以套本地直接调用、zIPC 同机 RPC、ZNetV2 远程网络代理、LingoFuse TCP 网格，协议与行为一致。
 - **LingoFuse 远程执行与双向文件收发**：`TShellLFServer` / `TShellLFClient` 把 zShell 的 12 个操作注册成 LingoFuse 同名 API，新增 `get_file` / `put_file`（≤ 64 MiB，二进制安全）在「智能体机（无 GPU）」与「GPU 执行节点」之间搬运命令与图片等产物；客户端 `--send` / `--recv` 可直接推拉文件，另可用 `--local-app ZShellPeer` 发布反向文件端点，服务端控制台 `send` / `recv` 也能主动向客户端发文件、从客户端取文件（`TShellLFServer.SendFileToPeer` / `ReceiveFileFromPeer`），两端都能收发。
 - **面向智能体的工具门面 `TShellAgentTool`**：直接输出可供大模型 function calling 使用的工具描述 JSON，并把每个操作结果序列化为 JSON。
+- **原生 MCP API 与 Z-AgentHub 后台**：`Z.Shell.MCP.pas` 实现 MCP Streamable HTTP（`POST /mcp`、`GET /health`）与 stdio 两种传输、Bearer / `X-MCP-Token` 鉴权与六个工具（`zshell_ping`、`zshell_exec`、`zshell_put_file`、`zshell_get_file`、`zshell_list_jobs`、`zshell_kill_job`）；`lf_shell_mcp.exe` 或 `lf_remote_studio` ⑤ 区启动网关，Z-AgentHub 通过 `sources.mcp_servers` 把工具注册为 `mcp__zshell__*` 后即可经 Hub 统一调度远程节点。详见 [docs/mcp-api.md](docs/mcp-api.md) 与 [integrations/z-agenthub/README.md](integrations/z-agenthub/README.md)。
 - **跨平台设计**：Windows 使用 `cmd.exe` 执行，Unix 使用 `/bin/sh`；源码同时按 Delphi 与 FPC 两种编译器编写。2026-12-26 跨平台实测：Windows x64、Linux x86_64 为原生运行级（FPC 3.2.2，9 个控制台示例 + 自测 43 项通过）；Linux ARM64 为交叉编译 + QEMU 用户态仿真运行级（FPC 3.3.1）；macOS x86_64 / arm64（Apple Silicon）与 FreeBSD x64 为交叉编译链接级（FPC 3.3.1，未上真机）。详见 [docs/cross-platform-testing.md](docs/cross-platform-testing.md) 与 [PLATFORM_COMPATIBILITY.md](PLATFORM_COMPATIBILITY.md)。
 
 ---
@@ -82,17 +83,33 @@ sequenceDiagram
 
 ![zShell 远程执行流程：一次真实回环的七个步骤](docs/diagrams/remote-flow.png)
 
+### MCP 网关与 Z-AgentHub 后台调度
+
+![zShell MCP 网关与 Z-AgentHub 后台调度架构](docs/diagrams/mcp-agenthub.png)
+
+```mermaid
+flowchart LR
+  C["MCP 客户端 / Z-AgentHub 后台"] -->|"POST /mcp · JSON-RPC 2.0"| G["zShell MCP 网关<br/>Z.Shell.MCP.pas / lf_shell_mcp / GUI ⑤ 区"]
+  G -->|"6 个 MCP 工具"| T["tools/call"]
+  T -->|"LingoFuse TCP + 接入密码"| N["远程 zShell 节点<br/>lf_shell_server"]
+  N --> S["系统 Shell / 文件系统"]
+  N -->|"stdout / exit_code / 文件字节"| G
+```
+
+链路：MCP 客户端或 Z-AgentHub `/mcp` → zShell MCP 网关（默认示例 `127.0.0.1:19911/mcp`，Bearer 鉴权）→ LingoFuse TCP → 远程 zShell 节点执行命令并回传 stdout / 退出码 / 文件字节。Z-AgentHub 侧在 `sources.mcp_servers` 中登记 `id=zshell`、`transport=http`、`url` 与 `headers.Authorization`，Hub 自动把工具规范化为 `mcp__zshell__zshell_*` 并重新通过自己的 `/mcp` 暴露。端到端脚本 `scripts/test-mcp-agenthub.ps1` 拉起真实 `lf_shell_server.exe`、`lf_shell_mcp.exe` 与 Z-AgentHub，26 项断言全部通过。
+
 ---
 
 ## 目录结构
 
-- `source/`：zShell 原创核心库，7 个 Pascal 单元。
-- `demos/`：10 个可直接编译运行的示例与端到端自测（含 LCL 图形界面演示 `lf_remote_studio`）。
+- `source/`：zShell 原创核心库，8 个 Pascal 单元。
+- `demos/`：11 个可直接编译运行的示例与端到端自测（含 LCL 图形界面演示 `lf_remote_studio` 与 MCP 网关 `lf_shell_mcp`）。
+- `integrations/z-agenthub/`：Z-AgentHub 后台集成示例配置 `z_agenthub.zshell.json` 与操作说明（Z-AgentHub 本体为独立仓库）。
 - `dep/zNetV2/`：ZNetV2 依赖副本（源码、二进制运行库、自带文档与许可），其中 `Z.ShellRunner` 提供跨平台子进程执行与管道封装，`ZNetV2` 本身提供网络传输。
 - `dep/zIPC/`：zIPC 依赖副本（C/C++ 源码、Pascal 侧使用的运行库与许可）。
 - `dep/lingofuse/`：LingoFuse 依赖副本（`Z.LingoFuse_Core.pas`、`Z.LingoFuse_Export.pas`、`Z.Net.C4.LingoFuse.pas`、`Z.LingoFuse_System_ProcessID.inc`），提供 TCP 网格与跨语言调用；只改了 3 处 `{$I}` 路径指向 `dep/zNetV2/source/Z.Define.inc`。
-- `docs/`：架构、协议、安全、LingoFuse 传输、界面设计、依赖补丁说明、自包含构建说明与验证记录；`docs/screenshots/` 存实机截图，`docs/diagrams/` 存架构图、仓库结构图与流程图。
-- `scripts/`：`verify-selfcontained.ps1`（自包含核验：依赖文件、搜索路径、包含指令、绝对路径扫描）与 `make_docs_diagrams.ps1`（矢量重绘 `docs/diagrams/` 的图）。
+- `docs/`：架构、协议、安全、LingoFuse 传输、MCP API、界面设计、依赖补丁说明、自包含构建说明与验证记录；`docs/screenshots/` 存实机截图，`docs/diagrams/` 存架构图、仓库结构图与流程图。
+- `scripts/`：`verify-selfcontained.ps1`（自包含核验：依赖文件、搜索路径、包含指令、绝对路径扫描）、`make_docs_diagrams.ps1`（矢量重绘 `docs/diagrams/` 的图）、`test-lf-file-exchange.ps1`（13 项双向文件收发）与 `test-mcp-agenthub.ps1`（26 项 MCP + Z-AgentHub 端到端测试）。
 - `build.ps1` / `build.cmd`：一键构建全部示例的 Windows 脚本。
 - `LICENSE`、`THIRD_PARTY_NOTICES.md`、`LICENSES/`：许可与第三方归属材料。
 - `llms.txt`：给大模型阅读的仓库速览。
@@ -110,6 +127,7 @@ sequenceDiagram
 - `Z.Shell.Net.pas`：`TShellNetServer` / `TShellNetClient`，基于 ZNetV2 的远程 Shell 代理，支持 token 鉴权与异步结果查询。
 - `Z.Shell.LingoFuse.pas`：`TShellLFServer` / `TShellLFClient`，基于 LingoFuse TCP 网格的远程执行与产物回传；每操作一个 `cdecl` 回调，`result` 强制非阻塞轮询，`GetFile` / `PutFile` 提供二进制通道，同进程内用 `ShellLFMeshPrepared` 复用已就绪网格。
 - `Z.Shell.Agent.pas`：`TShellAgentTool`，封装 `DescribeTools`、`RunCommand`、`StartJob`、`GetJob`、`KillJob`、`SendStdin`、`CloseStdin`、`ChangeDir`、`ListJobs` 等工具方法并输出 JSON。
+- `Z.Shell.MCP.pas`：`TShellMCPCore`（JSON-RPC 2.0 分发、`initialize` / `ping` / `tools/list` / `tools/call` / `resources/list` / `prompts/list` 与通知、六个工具）、`TShellMCPHttpServer`（`POST /mcp`、`GET /health`、`OPTIONS`、Bearer / `X-MCP-Token` 鉴权与 401 `-32001`）、`ShellMCPHttpPost`（GUI ⑤ 区调用 Hub 的轻量客户端）与内置轻量 JSON 树解析/序列化；纯 ASCII 源码，无新增外部依赖。
 
 ---
 
@@ -134,9 +152,9 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 .\build.ps1 -OutDir .\bin -Demo shell_cli,shell_selftest -Clean
 ```
 
-脚本会做三件事：先校验自包含（`dep/` 必需文件齐全、所有 `-Fu` / `-Fi` 搜索路径都在仓库内，否则直接报错停下）；再为每个示例建立独立的 `units_<demo>` 单元输出目录；最后把 `z_ipc_64.dll` 复制到输出目录。默认输出到本机临时目录下的 `zshell_build`（Windows 为 `%TEMP%\zshell_build`），可用 `-OutDir` 覆盖。`-Demo` 支持逗号分隔（通过 `powershell -File` 调用也能识别）。下文示例命令假设输出目录是仓库下的 `bin`（即使用 `-OutDir .\bin`，该目录已被 `.gitignore` 忽略）；若使用默认临时目录，把命令里的 `.\bin\` 换成实际输出目录即可。之所以每个示例独立 `-FU` 目录，是因为多台 FPC 程序共用同一个单元输出目录连续编译时，`Z.Core.BigList.inc` 偶发内部编译器错误 `200510011`；隔离后 10 个示例全部稳定编译。
+脚本会做三件事：先校验自包含（`dep/` 必需文件齐全、所有 `-Fu` / `-Fi` 搜索路径都在仓库内，否则直接报错停下）；再为每个示例建立独立的 `units_<demo>` 单元输出目录；最后把 `z_ipc_64.dll` 复制到输出目录。默认输出到本机临时目录下的 `zshell_build`（Windows 为 `%TEMP%\zshell_build`），可用 `-OutDir` 覆盖。`-Demo` 支持逗号分隔（通过 `powershell -File` 调用也能识别）。下文示例命令假设输出目录是仓库下的 `bin`（即使用 `-OutDir .\bin`，该目录已被 `.gitignore` 忽略）；若使用默认临时目录，把命令里的 `.\bin\` 换成实际输出目录即可。之所以每个示例独立 `-FU` 目录，是因为多台 FPC 程序共用同一个单元输出目录连续编译时，`Z.Core.BigList.inc` 偶发内部编译器错误 `200510011`；隔离后 11 个示例全部稳定编译。
 
-其中 9 个控制台示例用 `fpc.exe` 编译；图形界面示例 `lf_remote_studio` 需要 Lazarus（脚本通过 `-LazbuildPath` 指定 `lazbuild.exe`，默认从 FPC 路径向上或从 Lazarus 目录查找），构建产物 `lf_remote_studio.exe` 与演示脚本 `scripts/make_demo_png.ps1` 会被复制到输出目录。`demos/pmmake.pms` 已登记全部 10 个工程，可用 `pmmake` 批量重建 `.lpi`。
+其中 10 个控制台示例（含 `lf_shell_mcp`）用 `fpc.exe` 编译；图形界面示例 `lf_remote_studio` 需要 Lazarus（脚本通过 `-LazbuildPath` 指定 `lazbuild.exe`，默认从 FPC 路径向上或从 Lazarus 目录查找），构建产物 `lf_remote_studio.exe` 与演示脚本 `scripts/make_demo_png.ps1` 会被复制到输出目录。`demos/pmmake.pms` 已登记全部 11 个工程，可用 `pmmake` 批量重建 `.lpi`。
 
 不编译、只核对仓库是否自包含：
 
@@ -144,7 +162,7 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1
 powershell -ExecutionPolicy Bypass -File .\scripts\verify-selfcontained.ps1
 ```
 
-该脚本检查 25 项随仓必需文件、`demos/pmmake.pms` 的 `unitpath`、10 个 `.lpi` 的搜索/输出路径、全部 `{$I}` 包含指令，并扫描构建文件与文档中是否残留绝对路径；通过时最后一行是 `RESULT  SELF-CONTAINED: PASS (0 problems)`。
+该脚本检查 25 项随仓必需文件、`demos/pmmake.pms` 的 `unitpath`、11 个 `.lpi` 的搜索/输出路径、全部 `{$I}` 包含指令，并扫描构建文件与文档中是否残留绝对路径；通过时最后一行是 `RESULT  SELF-CONTAINED: PASS (0 problems)`。
 
 ### 运行自测
 
@@ -252,10 +270,33 @@ recv agent_input.bin got_from_agent.bin
 同一功能也有图形界面演示：
 
 ```powershell
-.\bin\lf_remote_studio.exe      # ① 启动本机节点 → ② 连接远程节点 → ③ 选示例并远程执行 → ④ 取回并预览
+.\bin\lf_remote_studio.exe      # ① 启动本机节点 → ② 连接远程节点 → ③ 选示例并远程执行 → ④ 取回并预览 → ⑤ MCP / Z-AgentHub
 ```
 
 完整部署、API、排障与安全边界见 [docs/lingofuse-transport.md](docs/lingofuse-transport.md)，界面与点击路径见 [docs/UI_DESIGN.md](docs/UI_DESIGN.md)。
+
+### MCP API 与 Z-AgentHub 后台：把远程节点作为标准 MCP 工具
+
+终端 A（远程节点）与终端 B（MCP 网关）：
+
+```powershell
+# 终端 A：远程 zShell 节点（GPU 执行端）
+.\bin\lf_shell_server.exe --listen 127.0.0.1:19898 --advert 127.0.0.1:19898 --password lf-pass-1 --cwd .\work
+
+# 终端 B：zShell MCP 网关（HTTP 模式，Bearer 令牌）
+.\bin\lf_shell_mcp.exe --endpoint 127.0.0.1:19898 --password lf-pass-1 --session mcp --download-dir .\downloads --http 127.0.0.1:19911 --token mcp-demo-token
+```
+
+网关就绪后打印 `[ready] zShell MCP http="http://127.0.0.1:19911/mcp" tools=6 token=True`。MCP 客户端向 `http://127.0.0.1:19911/mcp` 发送 `initialize`、`tools/list`、`tools/call`；也可改用 `--stdio` 把网关作为标准 MCP stdio 服务嵌入客户端。
+
+接入 Z-AgentHub 后台：按 [integrations/z-agenthub/README.md](integrations/z-agenthub/README.md) 用示例配置 `integrations/z-agenthub/z_agenthub.zshell.json` 启动 Hub，Hub 会把六个工具注册为 `mcp__zshell__zshell_*` 并通过自己的 `/mcp` 统一调度。端到端验证：
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-mcp-agenthub.ps1 `
+  -OutDir .\bin -AgentHubDir ..\Z-AgentHub -PythonExe python
+```
+
+脚本共 26 项断言（HTTP 鉴权与协议、六个工具、文件上传/执行/下载 SHA-256、stdio、真实 Z-AgentHub 注册与经 Hub 调用），通过输出 `RESULT  zshell mcp + agenthub: PASS`。协议细节、工具参数、返回 JSON 与 GUI ⑤ 区点击路径见 [docs/mcp-api.md](docs/mcp-api.md)。
 
 ---
 
@@ -269,7 +310,8 @@ recv agent_input.bin got_from_agent.bin
 - `demos/net_shell_client`：ZNetV2 远程客户端，支持 ping、单条命令、指定会话、token、交互模式。
 - `demos/lf_shell_server`：LingoFuse TCP 网格远程执行节点（GPU 机角色），把 12 个 zShell 操作注册为同名 API，支持应用名、监听/通告地址、接入密码、工作目录、运行时长、对端应用名与等待时长，并在标准输入控制台提供 `send` / `recv` / `peers` 双向文件收发命令。
 - `demos/lf_shell_client`：LingoFuse 远程调用端（智能体机角色），支持 `--ping`、`--cmd`、`--send`、`--recv`（`--upload` / `--fetch` 兼容别名）及 `--local-app` / `--local-dir` / `--hold-ms` 反向文件端点，按命令行顺序执行。
-- `demos/lf_remote_studio`：LCL 图形界面「远程执行工作室」，四区卡片完成启动节点 → 连接 → 远程执行 → 取回并预览，浅/深双主题，支持 `--smoke` 自检与 `--auto --shot` 截图。
+- `demos/lf_shell_mcp`：原生 MCP 网关，支持 Streamable HTTP（`POST /mcp`、`GET /health`、Bearer / `X-MCP-Token`）与 stdio，暴露 `zshell_ping`、`zshell_exec`、`zshell_put_file`、`zshell_get_file`、`zshell_list_jobs`、`zshell_kill_job` 六个工具，供 MCP 客户端与 Z-AgentHub 后台调用。
+- `demos/lf_remote_studio`：LCL 图形界面「远程执行工作室」，五区卡片完成启动节点 → 连接 → 远程执行 → 取回并预览 → MCP 网关与 Z-AgentHub 调用，浅/深双主题，支持 `--smoke` 自检与 `--auto --shot` 截图。
 - `demos/shell_selftest`：43 项端到端自测，覆盖五大层并打印逐项 PASS/FAIL 与汇总。
 
 各示例参数与输出说明见 `demos/README.md`。
@@ -290,13 +332,14 @@ recv agent_input.bin got_from_agent.bin
 
 本轮在 Windows x64 + FPC 3.2.2 上完成并通过的验证：
 
-- `build.ps1` 在干净输出目录编译出全部 10 个可执行文件（含 `lazbuild` 构建的 `lf_remote_studio.exe`）。
+- `build.ps1` 在干净输出目录编译出全部 11 个可执行文件（10 个控制台示例，其中新增 MCP 网关 `lf_shell_mcp.exe`，另含 `lazbuild` 构建的 `lf_remote_studio.exe`）。
 - `shell_selftest.exe` 输出 `pass=43 fail=0`（新增 LingoFuse TCP 传输组 10 项），开启静默模式后 CrossSocket 日志噪声为 0 行。
 - zIPC 跨进程实测：`ipc_shell_server` + `ipc_shell_client` 的 ping、执行命令、同会话环境变量保留、退出码 0 均通过。
 - ZNetV2 跨进程实测：`net_shell_server` + `net_shell_client` 的 ping、执行命令、同会话环境变量保留、错误 token 被拒绝均通过；服务端仅有 `[ready]` 就绪行。
 - LingoFuse 跨进程实测（2026-12-26）：`lf_shell_server` 与 `lf_shell_client` 两个独立进程经 TCP 网格完成 ping、远程执行与产物取回；错误密码连接失败并报 `LF_PrepareDone failed`。
 - LingoFuse 双向文件收发实测（2026-12-26）：`scripts/test-lf-file-exchange.ps1` 启动 `lf_shell_server` 与 `lf_shell_client` 两个真实进程，覆盖客户端 `--send` / `--recv` 与服务端控制台 `send` / `recv` 共 4 条路径（含 `--local-app ZShellPeer` 反向端点），逐文件 SHA-256 一致，13 项断言全部通过（`RESULT  lf file exchange: PASS`）；改动后 `shell_selftest` 回归仍为 `pass=43 fail=0`。
-- `lf_remote_studio.exe --smoke` 输出 `RESULT pass=10 fail=0 ok=true`（服务启动、连接、ping、session_open、submit + 异步结果、put_file、get_file 字节一致、缺失文件报错、远程出图脚本、预览解码），浅/深双主题实机截图见 `docs/screenshots/`。
+- MCP API 与 Z-AgentHub 后台实测（2026-12-26）：`scripts/test-mcp-agenthub.ps1` 启动真实 `lf_shell_server.exe`、`lf_shell_mcp.exe` 与 Z-AgentHub 后台，覆盖 HTTP `/health`、令牌鉴权 401、`initialize`（协议 `2025-06-18`）、通知 202、`tools/list`（6 个工具）、非法 JSON `-32700`、`zshell_ping`、`zshell_put_file` + `zshell_exec` + `zshell_get_file` 往返 SHA-256 一致、`zshell_list_jobs`、非零退出码、未知工具 `isError`、stdio 模式，以及 Hub `/api/health`、`/api/tools` 注册六个 `mcp__zshell__*` 工具并经 Hub `/mcp` 调用 ping / exec / put_file / get_file，26 项断言全部通过（`RESULT  zshell mcp + agenthub: PASS`）。
+- `lf_remote_studio.exe --smoke` 输出 `RESULT pass=10 fail=0 ok=true`（服务启动、连接、ping、session_open、submit + 异步结果、put_file、get_file 字节一致、缺失文件报错、远程出图脚本、预览解码）；`--auto --preset=2` 在真实 Z-AgentHub 在线时完成 ⑤ 区 MCP 网关启动、工具列表与经 Hub 执行 `echo MCP-via-Z-AgentHub`，浅/深双主题 1240×1020 实机截图见 `docs/screenshots/`。
 - `agent_tool_demo` 退出码 0，完整输出工具 Schema 与 49 行工具交互记录。
 - 自包含洁净克隆复验（2026-12-26）：从 Gitee 匿名 `git clone --depth 1`（666 个文件）到全新目录，直接运行 `build.ps1` 编译全部 10 个示例通过（191 s），`shell_selftest.exe` 输出 `pass=43 fail=0`，`lf_remote_studio.exe --smoke` 输出 `pass=10 fail=0 ok=true`，`scripts/verify-selfcontained.ps1` 输出 `SELF-CONTAINED: PASS (0 problems)`；`fpc -vt` 编译日志显示除 FPC 安装配置外只打开克隆目录内的文件。
 
@@ -307,6 +350,7 @@ recv agent_input.bin got_from_agent.bin
 - 物理 ARM64 设备、macOS 真机（Intel 与 Apple Silicon）与 FreeBSD 真机上的运行：尚未实测；Linux ARM64 的通过结果来自 QEMU 用户态仿真，macOS 与 FreeBSD 仅为交叉编译链接级（L2）。Linux / macOS 下的 LCL 图形界面 `lf_remote_studio` 未编译、未运行；Unix 下的 `libz_ipc.so` 需要按 `dep/zIPC/BUILD_LINUX.md` 自行构建，FreeBSD 的 `libz_ipc.so` 未构建与测试。
 - Delphi（Win32/Win64）未实测，目前只验证 FPC 3.2.2（Windows x64、Linux x86_64 原生）与 FPC 3.3.1（交叉目标）。
 - ZNetV2 与 LingoFuse 网格本身都不是加密传输；token / password 鉴权只能防止未授权调用，不能防止网络窃听或中间人攻击。不要把服务直接暴露到公网或不可信网络，应只监听回环、内网，或置于 TLS / VPN / 跳板机之后。
+- 新增的 MCP 单元、`lf_shell_mcp` 与 GUI ⑤ 区目前只在 Windows x64 + FPC 3.2.2 / Lazarus 上完成编译与运行级实测；Linux、ARM64、macOS、FreeBSD 尚未用新 MCP 代码重跑跨平台构建与测试。MCP 网关默认只监听回环，示例令牌仅用于本机演示。
 - 远程执行会以服务端进程的权限运行任意命令，命令字符串不做沙箱隔离与参数白名单；只应对受信任的客户端开放。
 - zShell 对第三方依赖 `dep/zNetV2` 做了一处运行时生命周期补丁、`Z.Define.inc` 替换，以及两处跨平台修复（`GetModuleName(0)` 为空时回退可执行文件路径加载 `libz_ipc.so`、SIGPIPE 处理改用可移植的 `signalhandler` 类型），详见 `docs/dependency-patch-znetv2.md`；升级依赖副本时必须逐项复核这些改动是否仍需要。
 

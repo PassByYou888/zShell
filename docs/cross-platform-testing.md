@@ -2,17 +2,20 @@
 
 整理基线：`main` 分支整理前 HEAD 为 `44ed02c`。本页记录在 Linux 实机、Linux ARM64（QEMU 用户态仿真）以及 macOS / FreeBSD 交叉编译目标上的实测结果、编译器版本、复现命令与已知缺口。分级口径与 [PLATFORM_COMPATIBILITY.md](../PLATFORM_COMPATIBILITY.md) 一致：L1 运行级、L2 编译级、L3 源码可用未实测、L4 不支持。
 
+> 范围说明：本报告的跨平台测试基线在 MCP 单元加入之前完成，覆盖当时全部 9 个控制台示例与 LCL GUI `lf_remote_studio`（仅 Windows）。2026-12-26 新增的原生 MCP 网关 `source/Z.Shell.MCP.pas`、`demos/lf_shell_mcp` 与 GUI ⑤ 区只在 Windows x64 完成编译与运行级测试（`scripts/test-mcp-agenthub.ps1` 26/26），尚未在 Linux / ARM64 / macOS / FreeBSD 重新构建，这些目标上的 MCP 支持记为 L3（源码可用、未实测）。
+
 ## 1. 结果总览
 
 ![zShell 跨平台测试矩阵：6 个目标、9 个控制台示例全部构建通过](diagrams/cross-platform-matrix.png)
 
-- Windows x64：L1 运行级。Free Pascal 3.2.2（x86_64-win64）+ Lazarus `lazbuild`；10 个可执行文件（9 个控制台示例 + 1 个 LCL GUI `lf_remote_studio`），`shell_selftest` 43 项通过，zIPC / ZNetV2 / LingoFuse 跨进程与 GUI 自检通过，见 [verification.md](verification.md)。
+- Windows x64：L1 运行级。Free Pascal 3.2.2（x86_64-win64）+ Lazarus `lazbuild`；当前共 11 个可执行文件（10 个控制台示例，含新增 MCP 网关 `lf_shell_mcp`，加 1 个 LCL GUI `lf_remote_studio`），跨平台基线时为 10 个；`shell_selftest` 43 项、双向文件收发 13 项、MCP + Z-AgentHub 26 项与 GUI 自检通过，见 [verification.md](verification.md)。
 - Linux x86_64：L1 运行级（原生编译与运行）。Free Pascal 3.2.2（x86_64-linux）；9 个控制台示例全部编译通过，`shell_selftest` 输出 `RESULT  pass=43 fail=0`；`shell_cli`、`agent_tool_demo`、zIPC 跨进程、ZNetV2 跨进程、LingoFuse 跨进程（远程执行 + 产物取回/上传 + 错误密码拒绝）均通过。
 - Linux ARM64：L1 运行级（交叉编译 + QEMU 6.2.0 用户态仿真，**不是物理 ARM64 硬件**）。Free Pascal 3.3.1（aarch64-linux 交叉编译器）；9 个控制台示例全部编译通过，`shell_selftest` 输出 `RESULT  pass=43 fail=0`；`shell_cli`、`agent_tool_demo`、LingoFuse 跨进程（ping、远程执行写文件、取回、上传、错误密码拒绝）通过。
 - macOS x86_64：L2 编译级。Free Pascal 3.3.1（x86_64-darwin 交叉编译器）+ macOS SDK 14.2 + clang / LLD 14.0.0；9 个控制台示例全部编译链接通过，产物为 `Mach-O 64-bit x86_64 executable`；**未在 macOS 上运行**。
 - macOS arm64（Apple Silicon）：L2 编译级。Free Pascal 3.3.1（aarch64-darwin 交叉编译器）+ 同一 SDK 与链接器；9 个控制台示例全部编译链接通过，产物为 `Mach-O 64-bit arm64 executable`；**未在 macOS 上运行**。
 - FreeBSD x64：L2 编译级。Free Pascal 3.3.1（x86_64-freebsd 交叉编译器）+ clang / LLD 14.0.0 + FreeBSD sysroot；9 个控制台示例全部编译链接通过，产物为 FreeBSD 15.0 ELF 64 位可执行文件；**未在 FreeBSD 上运行**。
-- LCL GUI `lf_remote_studio`：仅 Windows x64 完成 L1 实测（`--smoke` 10 项通过）。Linux / macOS 未安装 LCL 组件，未编译、未运行，记为 L3。
+- LCL GUI `lf_remote_studio`：仅 Windows x64 完成 L1 实测（`--smoke` 10 项通过，五区界面 1240×1020）。Linux / macOS 未安装 LCL 组件，未编译、未运行，记为 L3。
+- MCP 网关 `source/Z.Shell.MCP.pas` 与 `demos/lf_shell_mcp`：仅 Windows x64 完成 L1 实测（26 项端到端测试通过）；Linux / ARM64 / macOS / FreeBSD 未重新编译测试，记为 L3。
 - Delphi（Win32 / Win64）与物理 ARM64 硬件：未测试，见第 6 节缺口。
 
 > 说明：macOS 与 FreeBSD 的 L2 只证明「同一份源码在 FPC 3.3.1 交叉编译器下可以编译并链接为对应格式的可执行文件」，不等于已在真机运行通过；Linux ARM64 的 L1 来自 QEMU 用户态仿真，不等同于在 ARM64 开发板或服务器上的物理硬件实测。

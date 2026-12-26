@@ -184,3 +184,43 @@ powershell -ExecutionPolicy Bypass -File .\build.ps1 -OutDir <fresh-output-dir>
   - 客户端 `--hold-ms` 保持连接并处理反向调用，结束打印 `[hold] done local_calls=...`；服务端 `quit` 后打印 `[stopped] lf_calls=... requests=... sessions=...`，两端退出码均为 0。
 - 图示：`docs/diagrams/lf-file-exchange.png`（1600×1000，System.Drawing 矢量绘制，非 AI 生成），展示 A 机 / LingoFuse 网格 / B 机三卡片、四条路径与 13/13 证据条。
 - 本轮未验证：反向应用在 Linux / ARM64 / macOS / FreeBSD 下的实际运行、两台物理机经局域网的跨机双向文件收发、接近 64 MiB 上限的大文件。
+
+## 2026-12-26 增补：原生 MCP API 与 Z-AgentHub 后台调度
+
+目标：给 zShell 增加标准 MCP API，并以自有 Z-AgentHub 后台统一调度远程节点。验证环境同上：Windows x64，FPC 3.2.2 x86_64-win64（控制台）+ Lazarus `lazbuild` Release（GUI），Z-AgentHub 源码运行于本机 Python 3.14。
+
+### 实现
+
+- `source/Z.Shell.MCP.pas`：纯 ASCII、无新增外部依赖；轻量 JSON 树解析/序列化（含 `\u` 代理对转 UTF-8）、`TShellMCPCore`（协议 `2025-06-18`，`initialize` / `ping` / `tools/list` / `tools/call` / `resources/list` / `prompts/list` 与通知）、6 个工具（`zshell_ping`、`zshell_exec`、`zshell_put_file`、`zshell_get_file`、`zshell_list_jobs`、`zshell_kill_job`）、`TShellMCPHttpServer`（`POST /mcp`、`GET /health`、`OPTIONS` 204，Bearer 或 `X-MCP-Token`，401 JSON-RPC `-32001`，通知 202 空体，非法 JSON `-32700`，请求体上限 8 MiB）与 `ShellMCPHttpPost`（供 GUI ⑤ 区调用 Hub）。
+- `demos/lf_shell_mcp`：MCP 网关命令行程序（stdio 与 HTTP 两种传输）；stdio 模式剥离输入 UTF-8 BOM，stdout 只输出 JSON-RPC 行，诊断写 stderr。已生成 `.lpi` 并加入 `build.ps1` 的 `$AllDemos`，示例总数 11（10 个控制台 + 1 个 LCL GUI）。
+- `demos/lf_remote_studio`：窗口扩为 1240×1020，新增 ⑤ 区「MCP API · Z-AgentHub 后台调用」（内嵌 `TShellMCPHttpServer` 网关，复用已连接的 `TShellLFClient`；可列出 Hub 注册的 MCP 工具并经 Hub 执行命令）；新增 CLI `--mcp-port= --mcp-token= --hub-url= --hub-token= --hub-cmd= --hub-wait-ms=`，`--auto` 自动等待 Hub 就绪。
+- `integrations/z-agenthub/z_agenthub.zshell.json`：Z-AgentHub 集成示例（回环监听 `127.0.0.1:19251`、演示令牌、`sources.mcp_servers` 登记 `id=zshell` / `transport=http` / `url=http://127.0.0.1:19911/mcp` / `risk=execute`）。
+
+### 编译与回归
+
+- 全量 11 个示例从空输出目录构建成功：`build.ps1 -OutDir <全新输出目录>` 输出 `All 11 demo(s) built`（10 个控制台示例含 `lf_shell_mcp.exe`，另有 `lazbuild` 构建的 `lf_remote_studio.exe`）。
+- 同一份新构建产物回归：`shell_selftest.exe` 输出 `RESULT  pass=43 fail=0`；`scripts/test-lf-file-exchange.ps1` 输出 `RESULT  lf file exchange: PASS`（13 项）；`lf_remote_studio.exe --smoke` 输出 `RESULT  pass=10 fail=0 ok=true`（新增 ⑤ 区未破坏原有 10 项自检）。
+- 顺序修复：`ShellMCPHttpPost` 原先调用 `ParseHostPort(Host, Host, Port)`，因 `out` 参数与输入同变量被清空而报 `invalid host:port`，改用独立变量后 GUI → Z-AgentHub 真实链路跑通。
+
+### 端到端测试（26 项）
+
+`powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\test-mcp-agenthub.ps1 -OutDir <输出目录> -AgentHubDir <Z-AgentHub目录> -PythonExe <python.exe>`
+
+脚本用动态本机端口启动真实 `lf_shell_server.exe` 与 `lf_shell_mcp.exe`，并启动真实 Z-AgentHub `hub_server.py`，逐项 PASS，结果 `RESULT  pass=26 fail=0 total=26`、`RESULT  zshell mcp + agenthub: PASS`。覆盖：
+
+- HTTP：`GET /health`；缺令牌 401；错令牌 401；`initialize`（`protocolVersion=2025-06-18`、`serverInfo.name=zshell-mcp`）；`notifications/initialized` 返回 202 空体；`tools/list` 返回 6 工具；非法 JSON 返回 `-32700`；`zshell_ping`。
+- 远程执行与文件：`zshell_put_file` 上传 512 字节随机二进制与批处理脚本；`zshell_exec` 远程执行批处理（把输入复制为输出）；`zshell_get_file` 取回后 SHA-256 与输入一致；`zshell_list_jobs`；非零退出码 `exit_code=7` 且 `ok=false`；未知工具 `isError=true`。
+- stdio：3 条 JSON-RPC 请求得到 3 行响应，stdout 无日志污染。
+- Z-AgentHub 后台：`/api/health`；`/api/tools` 出现六个 `mcp__zshell__zshell_*` 工具；Hub `/mcp` `tools/list`；经 Hub `/mcp` 调用 `mcp__zshell__zshell_ping`、`mcp__zshell__zshell_exec`、`mcp__zshell__zshell_put_file` + `mcp__zshell__zshell_get_file` 往返内容一致。
+- 修复：PowerShell 5.1 `ProcessStartInfo` 不支持 `StandardInputEncoding`，stdio 测试改为向 stdin `BaseStream` 写无 BOM UTF-8；测试中读取被占用日志改为 `FileShare.ReadWrite|Delete`。
+
+### GUI ⑤ 区与截图
+
+- `lf_remote_studio.exe --auto --preset=2 --theme=light|dark --shot=...` 在真实 Z-AgentHub 在线时运行：⑤ 区显示 `网关运行中 :19911 · token=True`、`POST /mcp tools/list · zshell tools=6` 与六个工具名（压缩 2 行）、`ping -> ok=true`、`$ echo MCP-via-Z-AgentHub`、`exec -> exit=0 ok=true`、`stdout: MCP-via-Z-AgentHub`，底部状态栏显示 `Z-AgentHub → zShell → GPU 节点链路成功：echo MCP-via-Z-AgentHub`。
+- 两张实机截图更新为 1240×1020 纯客户区，已目视核对浅/深主题下文字、卡片与结果区无截断：`docs/screenshots/lf_remote_studio_light.png`、`lf_remote_studio_dark.png`。
+- 图示：`docs/diagrams/mcp-agenthub.png`（1600×1000，`scripts/make_docs_diagrams.ps1` 用 System.Drawing 矢量绘制，非 AI 生成），含 26/26 证据条。
+
+### 本轮未验证
+
+- MCP 新单元、`lf_shell_mcp` 与 GUI ⑤ 区只在 Windows x64 + FPC 3.2.2 / Lazarus 实测；Linux / ARM64 / macOS / FreeBSD 未用新 MCP 代码重新跑跨平台构建与运行级测试。
+- 两台物理机经局域网的 MCP + Z-AgentHub 真实跨机链路、HTTP MCP 监听器多请求并发、公开网络下的 TLS / 鉴权加固未做专项验证。
