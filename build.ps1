@@ -67,6 +67,7 @@ $AllDemos = @(
     'net_shell_client',
     'lf_shell_server',
     'lf_shell_client',
+    'lf_shell_mcp',
     'lf_remote_studio',
     'shell_selftest'
 )
