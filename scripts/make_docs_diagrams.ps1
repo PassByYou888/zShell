@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 <#
 .SYNOPSIS
   Draws the zShell documentation diagrams as deterministic vector PNGs.
@@ -14,6 +14,7 @@
     remote-flow.png       - request/response flow of one remote render round trip
     cross-platform-matrix.png - cross-platform test matrix and evidence strip (L1/L2, 3 fixes)
     lf-file-exchange.png  - bidirectional file exchange (client app + server reverse calls, 4 paths)
+    mcp-agenthub.png      - MCP gateway + Z-AgentHub backend architecture and 26/26 evidence strip
 
 .PARAMETER OutDir
   Output folder. Defaults to docs\diagrams under the repository root.
@@ -307,15 +308,15 @@ function New-RepoStructureDiagram {
     $rx = 70; $ry = 232; $rw = 920; $rh = 700
     Fill-Round $rx $ry $rw $rh 28 '#0F172A' 224 '#38BDF8' 165 2
     [void](Draw-Chip 'zShell 仓库根' ($rx + 30) ($ry + 24) 36 '#0C4A6E' 235 '#38BDF8' '#E0F2FE' 17 $true)
-    Draw-Text '666 个文件 · git 跟踪 · 全部相对路径' ($rx + $rw - 30) ($ry + 32) 15 '#7DD3FC' $true 'right'
+    Draw-Text 'git 跟踪 · 全部相对路径 · 依赖随仓' ($rx + $rw - 30) ($ry + 32) 15 '#7DD3FC' $true 'right'
 
     $rows = @(
-        @{ p = 'source/'; d = '7 个核心单元：Protocol · Session · Service · Net · IPC · Agent · LingoFuse'; col = '#38BDF8' },
-        @{ p = 'demos/'; d = '10 个可编译示例：lf_shell_server / lf_shell_client / lf_remote_studio（GUI）/ shell_selftest …'; col = '#22D3EE' },
+        @{ p = 'source/'; d = '8 个核心单元：Protocol · Session · Service · Net · IPC · Agent · LingoFuse · MCP'; col = '#38BDF8' },
+        @{ p = 'demos/'; d = '11 个可编译示例：lf_shell_server / lf_shell_client / lf_shell_mcp / lf_remote_studio（GUI）/ shell_selftest …'; col = '#22D3EE' },
         @{ p = 'dep/lingofuse/'; d = '4 个文件：Z.LingoFuse_Core · Z.LingoFuse_Export · Z.Net.C4.LingoFuse · Z.LingoFuse_System_ProcessID.inc'; col = '#34D399' },
         @{ p = 'dep/zNetV2/'; d = 'source/（Z.Core · Z.Net · Z.Net.C4 · Z.ShellRunner · Z.IPC.API …）· source/sec/ · binary/（z_ipc_64.dll 等）'; col = '#34D399' },
         @{ p = 'dep/zIPC/'; d = 'z_ipc_api.h 与 z_ipc_*.cpp 源码、Linux 构建脚本；Windows 运行库随 dep/zNetV2/binary 提供'; col = '#34D399' },
-        @{ p = 'docs/ · scripts/ · LICENSES/ · build.ps1'; d = '文档与图、自包含核验脚本、许可全文、一键构建脚本（默认输出到 %TEMP%\zshell_build）'; col = '#A78BFA' }
+        @{ p = 'docs/ · scripts/ · integrations/ · LICENSES/ · build.ps1'; d = '文档与图、核验脚本、Z-AgentHub 集成示例、许可全文、一键构建脚本（默认输出到 %TEMP%\zshell_build）'; col = '#A78BFA' }
     )
     $yy = $ry + 90
     foreach ($r in $rows) {
@@ -337,11 +338,11 @@ function New-RepoStructureDiagram {
     $checks = @(
         '25 项随仓必需文件全部存在',
         '7 条 pmmake unitpath 全部指向仓内',
-        '10 个 .lpi / 90 条路径全部相对且仓内',
+        '11 个 .lpi / 99 条路径全部相对且仓内',
         '555 处 {$I} 包含全部在仓内解析',
         'build.ps1 越界守卫：搜索路径出仓即拒绝',
-        '洁净克隆：10 / 10 示例编译通过（191 s）',
-        'shell_selftest 43 / 43 · 界面自检 10 / 10',
+        '全量构建：11 / 11 示例编译通过',
+        'MCP + Z-AgentHub 端到端 26 / 26',
         '编译日志只出现仓库内文件与 FPC 安装目录'
     )
     $yy = $ry + 86
@@ -360,7 +361,7 @@ function New-RepoStructureDiagram {
     Draw-Text 'scripts\verify-selfcontained.ps1' ($cx + 26) ($ty + 48) 16 '#E2E8F0' $true 'left' ($cw - 52) 255 $script:EN
     Draw-Text 'RESULT  SELF-CONTAINED: PASS (0 problems)' ($cx + 26) ($ty + 78) 16 '#34D399' $true 'left' ($cw - 52) 255 $script:EN
     Draw-Text 'build.ps1' ($cx + 26) ($ty + 116) 16 '#E2E8F0' $true 'left' ($cw - 52) 255 $script:EN
-    Draw-Text 'All 10 demo(s) built in %TEMP%\zshell_build' ($cx + 26) ($ty + 146) 16 '#67E8F9' $true 'left' ($cw - 52) 255 $script:EN
+    Draw-Text 'All 11 demo(s) built in %TEMP%\zshell_build' ($cx + 26) ($ty + 146) 16 '#67E8F9' $true 'left' ($cw - 52) 255 $script:EN
 
     Draw-Text '升级依赖只需替换 dep/ 副本并重跑自检；仓库不引用 Z 系其它项目的源码目录' 800 952 15 '#64748B' $false 'center'
     Save-Canvas $bmp 'repo-structure.png'
@@ -602,9 +603,120 @@ function New-FileExchangeDiagram {
     Save-Canvas $bmp 'lf-file-exchange.png'
 }
 
+function New-McpAgentHubDiagram {
+    $W = 1600; $H = 1000
+    $bmp = New-Canvas $W $H '#060A17' '#16113D' 28
+    Add-Orbs $W $H
+
+    [void](Draw-Chip 'zShell × MCP × Z-AgentHub' 70 46 36 '#0E2A3A' 220 '#22D3EE' '#67E8F9' 16 $true $script:EN)
+    Draw-Text 'MCP + Z-AgentHub 后台调度架构' 70 92 50 '#F8FAFC' $true
+    Draw-Text '标准 MCP（Streamable HTTP / stdio）暴露远程执行与收发文件工具；Z-AgentHub 作为后台把 mcp__zshell__* 注册进统一工具槽' 70 160 20 '#CBD5E1'
+
+    $py = 226; $ph = 528
+
+    # --- left: MCP client / Z-AgentHub ---
+    Fill-Round 70 $py 400 $ph 26 '#0F172A' 220 '#38BDF8' 170 2
+    [void](Draw-Chip '调用端 / 后台' 100 ($py + 22) 34 '#0C4A6E' 235 '#38BDF8' '#E0F2FE' 16 $true)
+    Draw-Text 'MCP API' 440 ($py + 28) 15 '#7DD3FC' $true 'right' 0 255 $script:EN
+    Draw-Text '智能体与 Z-AgentHub' 100 ($py + 68) 27 '#F1F5F9' $true
+    Draw-Text '统一工具槽里的远程执行能力' 100 ($py + 106) 15.5 '#94A3B8'
+
+    $lx = 100; $lw = 340
+    $leftCards = @(
+        @{ t = 'MCP 客户端 / 任意智能体'; s = 'initialize · tools/list · tools/call' },
+        @{ t = 'Z-AgentHub  /mcp'; s = 'hub_server.py · 协议 2025-06-18 · Bearer token' },
+        @{ t = 'sources.mcp_servers'; s = 'id=zshell · transport=http · mcp__zshell__*' }
+    )
+    $yy = $py + 142
+    foreach ($c in $leftCards) {
+        Fill-Round $lx $yy $lw 94 16 '#111C33' 236 '#334155' 255 1.5
+        Draw-Text $c.t ($lx + 18) ($yy + 16) 20 '#E2E8F0' $true 'left' ($lw - 36)
+        Draw-Text $c.s ($lx + 18) ($yy + 54) 14 '#94A3B8' $false 'left' ($lw - 36) 255 $script:EN
+        $yy += 108
+    }
+    Draw-Text '6 个 MCP 工具自动注册进 Hub 工具槽' 100 ($py + 478) 15 '#7DD3FC' $true 'left' 340
+    Draw-Text 'operator 及以上可执行，viewer 仅可查看工具' 100 ($py + 500) 13.5 '#94A3B8' $false 'left' 340
+
+    # --- middle: zShell MCP gateway ---
+    $mx = 560; $mw = 440
+    Fill-Round $mx $py $mw $ph 30 '#08243A' 234 '#22D3EE' 210 2.5
+    [void](Draw-Chip 'zShell 侧' ($mx + 28) ($py + 22) 34 '#0E7490' 215 '#67E8F9' '#ECFEFF' 16 $true)
+    Draw-Text 'POST /mcp' ($mx + $mw - 28) ($py + 28) 15 '#A5F3FC' $true 'right' 0 255 $script:EN
+    Draw-Text 'zShell MCP 网关' ($mx + 28) ($py + 68) 29 '#67E8F9' $true
+    Draw-Text 'JSON-RPC 2.0 · Streamable HTTP 与 stdio 双传输' ($mx + 28) ($py + 108) 15 '#A5F3FC'
+
+    Fill-Round ($mx + 28) ($py + 140) ($mw - 56) 70 14 '#0B3B52' 232 '#38BDF8' 170 1.4
+    Draw-Text 'Z.Shell.MCP.pas · lf_shell_mcp.exe' ($mx + 46) ($py + 152) 18 '#E0F2FE' $true 'left' 330
+    Draw-Text 'initialize / ping / tools/list / tools/call / resources/list' ($mx + 46) ($py + 180) 13.5 '#A5F3FC' $false 'left' 340 255 $script:EN
+
+    Draw-Text '六个工具（tools/call 返回 JSON 文本）' ($mx + 28) ($py + 224) 14.5 '#E0F2FE' $false
+    $tools = @('zshell_ping', 'zshell_exec', 'zshell_put_file', 'zshell_get_file', 'zshell_list_jobs', 'zshell_kill_job')
+    for ($i = 0; $i -lt 6; $i++) {
+        $cx = $mx + 28 + (($i % 2) * 198)
+        $cy = $py + 252 + ([int][math]::Floor($i / 2) * 42)
+        Fill-Round $cx $cy 184 34 17 '#0B3B52' 235 '#38BDF8' 170 1.2
+        Draw-Text $tools[$i] ($cx + 92) ($cy + 7) 14.5 '#E0F2FE' $true 'center' 0 255 $script:EN
+    }
+    Draw-Text 'Bearer 鉴权 · 401 JSON-RPC -32001 · 未知工具 isError=true' ($mx + 28) ($py + 386) 14 '#7DD3FC' $false 'left' ($mw - 56)
+    Draw-Text 'HTTP 202 空响应用于 notifications/* · 非法 JSON 返回 -32700' ($mx + 28) ($py + 410) 13.5 '#7DD3FC' $false 'left' ($mw - 56)
+    Draw-Text 'GUI ⑤ 区内嵌同一网关：启动 → 列工具 → 经 Hub 执行' ($mx + 28) ($py + 450) 14.5 '#BAE6FD' $true 'left' ($mw - 56)
+    Draw-Text 'stdio 模式 stdout 仅输出逐行 JSON-RPC（支持剥离 UTF-8 BOM）' ($mx + 28) ($py + 478) 13.5 '#7DD3FC' $false 'left' ($mw - 56)
+    Draw-Text '所有源码 ASCII，随仓即可编译，无外部 Z 库依赖' ($mx + 28) ($py + 500) 13.5 '#7DD3FC' $false 'left' ($mw - 56)
+
+    # --- right: LingoFuse / GPU node ---
+    $rx = 1130; $rw = 400
+    Fill-Round $rx $py $rw $ph 26 '#171233' 224 '#A855F7' 185 2
+    [void](Draw-Chip '远程执行节点' ($rx + 28) ($py + 22) 34 '#4C1D95' 232 '#C084FC' '#F5F3FF' 16 $true)
+    Draw-Text 'LingoFuse' ($rx + $rw - 28) ($py + 28) 15 '#D8B4FE' $true 'right' 0 255 $script:EN
+    Draw-Text 'GPU 节点与产物回传' ($rx + 28) ($py + 68) 26 '#F1F5F9' $true
+    Draw-Text '会话与二进制文件通道' ($rx + 28) ($py + 106) 15.5 '#A1A1AA'
+
+    $rxx = $rx + 28; $rww = $rw - 56
+    $rightCards = @(
+        @{ t = 'TShellLFClient'; s = 'LingoFuse TCP · Call / Ping / PutFile / GetFile' },
+        @{ t = 'lf_shell_server.exe / studio'; s = '12 个同名 API · 会话 / 作业 / 工作目录' },
+        @{ t = 'GPU 命令执行 + 文件收发'; s = 'stdout / exit_code / 二进制 ≤ 64 MiB' }
+    )
+    $yy = $py + 142
+    foreach ($c in $rightCards) {
+        Fill-Round $rxx $yy $rww 94 16 '#1E1B4B' 228 '#4C1D95' 255 1.5
+        Draw-Text $c.t ($rxx + 18) ($yy + 16) 20 '#EDE9FE' $true 'left' ($rww - 36)
+        Draw-Text $c.s ($rxx + 18) ($yy + 54) 14 '#A5B4FC' $false 'left' ($rww - 36) 255 $script:EN
+        $yy += 108
+    }
+    [void](Draw-Chip 'zshell_exec → GPU' ($rx + 28) ($py + 466) 34 '#4C1D95' 235 '#A855F7' '#F3E8FF' 14.5 $true)
+    [void](Draw-Chip 'get_file / put_file' ($rx + 220) ($py + 466) 34 '#164E63' 235 '#22D3EE' '#CFFAFE' 14.5 $true)
+
+    # --- arrows ---
+    Draw-Arrow 474 352 556 352 '#22D3EE' 3.2
+    Draw-Text 'JSON-RPC' 515 314 14.5 '#67E8F9' $true 'center' 0 255 $script:EN
+    Draw-Arrow 556 420 474 420 '#F472B6' 3.0
+    Draw-Text 'result' 515 430 14.5 '#F9A8D4' $true 'center' 0 255 $script:EN
+    Draw-Arrow 1004 352 1126 352 '#22D3EE' 3.2
+    Draw-Text 'tools/call' 1065 314 14.5 '#67E8F9' $true 'center' 0 255 $script:EN
+    Draw-Arrow 1126 498 1004 498 '#F472B6' 3.0
+    Draw-Text 'stdout / bytes' 1065 508 14.5 '#F9A8D4' $true 'center' 0 255 $script:EN
+
+    # --- evidence strip ---
+    $sy = 792
+    Fill-Round 70 $sy 1460 108 18 '#0B1220' 230 '#334155' 220 1.3
+    Draw-Text '26 / 26' 94 ($sy + 12) 42 '#34D399' $true 'left' 220
+    Draw-Text 'MCP + Z-AgentHub 端到端断言全部通过' 94 ($sy + 64) 15 '#CBD5E1' $false 'left' 520
+    [void](Draw-Chip 'scripts/test-mcp-agenthub.ps1' 600 ($sy + 20) 34 '#164E63' 235 '#22D3EE' '#CFFAFE' 14.5 $true $script:EN)
+    Draw-Text 'HTTP 401 / 202 / -32700 · ping' 600 ($sy + 62) 14 '#CBD5E1' $false 'left' 320 255 $script:EN
+    Draw-Text 'put / exec / get SHA-256 一致' 930 ($sy + 26) 15 '#E2E8F0' $true 'left' 300
+    Draw-Text '经 Hub /mcp 调 mcp__zshell__*' 930 ($sy + 56) 14.5 '#A5F3FC' $false 'left' 300
+    [void](Draw-Chip '5 区 GUI 实机截图' 1270 ($sy + 20) 34 '#4C1D95' 235 '#A855F7' '#F3E8FF' 14 $true)
+    Draw-Text '浅 / 深主题 · 真实 Z-AgentHub 回环' 1270 ($sy + 62) 14 '#CBD5E1' $false 'left' 250
+
+    Draw-Text 'zShell · MCP API + Z-AgentHub Backend · 本图由 scripts/make_docs_diagrams.ps1 矢量绘制（非 AI 生成）' 800 946 14 '#64748B' $false 'center'
+    Save-Canvas $bmp 'mcp-agenthub.png'
+}
+
 New-ArchitectureDiagram
 New-RepoStructureDiagram
 New-RemoteFlowDiagram
 New-CrossPlatformDiagram
 New-FileExchangeDiagram
+New-McpAgentHubDiagram
 Write-Host 'diagrams done.'
